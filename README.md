@@ -45,10 +45,13 @@ Requirements: Node 20 or newer, and a free Supabase project.
 ## Tests
 
 ```bash
-npm test          # unit tests for file import and upload validation
+npm test          # all tests
 npm run typecheck
 npm run lint
 ```
+
+- `tests/importFile.test.ts`: file import and upload validation (unit tests, no setup needed).
+- `tests/access.integration.test.ts`: sharing rules against the real Supabase database. Signs in as the demo accounts and checks that only the owner and shared users can see a document, only the owner can share or delete it, and nobody can take ownership. Runs when `.env.local` is set up and `npm run seed` has been run; skipped otherwise.
 
 ## Deploy (Vercel)
 
