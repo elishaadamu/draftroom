@@ -60,14 +60,17 @@ alter table public.document_shares enable row level security;
 drop policy if exists "profiles readable" on public.profiles;
 create policy "profiles readable" on public.profiles for select to authenticated using (true);
 
--- Documents: owner has full control; people it is shared with can read and edit.
+-- Documents: owner has full control (owner_id is checked directly so a just-inserted
+-- row is readable in the same statement); shared users can read and edit.
 drop policy if exists "docs select" on public.documents;
-create policy "docs select" on public.documents for select to authenticated using (public.has_doc_access(id));
+create policy "docs select" on public.documents for select to authenticated
+  using (owner_id = auth.uid() or public.has_doc_access(id));
 drop policy if exists "docs insert" on public.documents;
 create policy "docs insert" on public.documents for insert to authenticated with check (owner_id = auth.uid());
 drop policy if exists "docs update" on public.documents;
 create policy "docs update" on public.documents for update to authenticated
-  using (public.has_doc_access(id)) with check (public.has_doc_access(id));
+  using (owner_id = auth.uid() or public.has_doc_access(id))
+  with check (owner_id = auth.uid() or public.has_doc_access(id));
 drop policy if exists "docs delete" on public.documents;
 create policy "docs delete" on public.documents for delete to authenticated using (owner_id = auth.uid());
 
