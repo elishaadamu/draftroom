@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getUser } from "@/lib/supabase/server";
 import { fileToHtml, validateUpload } from "@/lib/importFile";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 export type ActionResult = { error?: string; ok?: boolean };
 
@@ -26,6 +27,32 @@ export async function signIn(_: ActionResult, form: FormData): Promise<ActionRes
   const { supabase } = await getUser();
   const { error } = await supabase.auth.signInWithPassword(parsed.data);
   if (error) return { error: "Wrong email or password." };
+  redirect("/");
+}
+
+export async function signUp(_: ActionResult, form: FormData): Promise<ActionResult> {
+  const parsed = z
+    .object({
+      name: z.string().trim().min(1, "Enter your name.").max(60, "Name is too long."),
+      email,
+      password: z.string().min(8, "Password must be at least 8 characters.").max(72, "Password is too long."),
+    })
+    .safeParse({ name: form.get("name"), email: form.get("email"), password: form.get("password") });
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
+  const { name, ...creds } = parsed.data;
+
+  // Created as confirmed so people can start right away (no email round trip).
+  const { error } = await createAdminClient().auth.admin.createUser({
+    ...creds,
+    email_confirm: true,
+    user_metadata: { display_name: name },
+  });
+  if (error) {
+    return { error: /already|registered|exists/i.test(error.message) ? "An account with that email already exists. Sign in instead." : "Could not create the account." };
+  }
+  const { supabase } = await getUser();
+  const { error: signInError } = await supabase.auth.signInWithPassword(creds);
+  if (signInError) return { error: "Account created, but sign-in failed. Try signing in." };
   redirect("/");
 }
 

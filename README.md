@@ -4,7 +4,9 @@ A lightweight collaborative document editor: create and edit rich-text documents
 
 **Live app:** _add your Vercel URL here_
 
-## Demo accounts
+## Accounts
+
+Anyone can create an account on the sign-in page (name, email, password of 8+ characters; no email confirmation). Or use the demo accounts:
 
 | Email | Password |
 |---|---|
@@ -51,7 +53,7 @@ npm run lint
 ## Deploy (Vercel)
 
 1. Push the repo to GitHub and import it in Vercel.
-2. Add `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` as environment variables. Do **not** add the service role key.
+2. Add `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY` as environment variables. The service role key is used only on the server, to create confirmed accounts at sign-up. Never prefix it with `NEXT_PUBLIC_`.
 3. Deploy.
 
 ## Project layout
