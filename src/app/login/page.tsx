@@ -3,8 +3,6 @@
 import { useActionState, useState } from "react";
 import { signIn, signUp, type ActionResult } from "../actions";
 
-const DEMO = ["alice", "bob", "chen"];
-
 export default function LoginPage() {
   const [mode, setMode] = useState<"in" | "up">("in");
   const [inState, inAction, inPending] = useActionState<ActionResult, FormData>(signIn, {});
@@ -41,9 +39,6 @@ export default function LoginPage() {
           {signingUp ? "I already have an account" : "Create an account"}
         </button>
       </form>
-      <p className="muted">
-        Or use a demo account: {DEMO.map((d) => `${d}@draftroom.test`).join(", ")}. Password: <code>draftroom-demo</code>
-      </p>
     </main>
   );
 }
