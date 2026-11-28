@@ -1,36 +1,71 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Draftroom
 
-## Getting Started
+A lightweight collaborative document editor: create and edit rich-text documents, import files, and share documents with teammates.
 
-First, run the development server:
+**Live app:** _add your Vercel URL here_
+
+## Demo accounts
+
+| Email | Password |
+|---|---|
+| alice@draftroom.test | draftroom-demo |
+| bob@draftroom.test | draftroom-demo |
+| chen@draftroom.test | draftroom-demo |
+
+To test sharing: sign in as Alice, create a document, click **Share**, add `bob@draftroom.test`. Sign out, sign in as Bob, and the document appears under **Shared with me**.
+
+## Features
+
+- Create, rename, edit and delete documents. Autosaves as you type.
+- Formatting: bold, italic, underline, headings (H1 to H3), bulleted and numbered lists, undo and redo.
+- **File import:** `.txt`, `.md` and `.docx` files up to 2 MB become a new editable document. Markdown headings, emphasis and lists are kept as formatting.
+- **Sharing:** every document has one owner. The owner shares by email and can remove access. Shared users can read and edit, but cannot share or delete. The home page separates **My documents** from **Shared with me**.
+- Access is enforced in the database with Supabase row level security, not only in the UI.
+
+## Run locally
+
+Requirements: Node 20 or newer, and a free Supabase project.
+
+1. Create a project at https://supabase.com.
+2. In the Supabase dashboard, open **SQL Editor**, paste the contents of `supabase/schema.sql`, and run it.
+3. Copy the environment file and fill in the values from **Project Settings > API**:
+   ```bash
+   cp .env.example .env.local
+   ```
+4. Install, create the demo accounts, and start the app:
+   ```bash
+   npm install
+   npm run seed
+   npm run dev
+   ```
+5. Open http://localhost:3000.
+
+## Tests
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm test          # unit tests for file import and upload validation
+npm run typecheck
+npm run lint
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Deploy (Vercel)
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+1. Push the repo to GitHub and import it in Vercel.
+2. Add `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` as environment variables. Do **not** add the service role key.
+3. Deploy.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Project layout
 
-## Learn More
+```
+supabase/schema.sql        tables, row level security policies, triggers
+scripts/seed-users.mjs     creates the demo accounts
+src/proxy.ts               refreshes the session, redirects signed-out users to /login
+src/app/actions.ts         server actions: sign in, create, import, save, share
+src/app/page.tsx           document list (owned / shared)
+src/app/docs/[id]/page.tsx document page
+src/components/Editor.tsx  Tiptap editor, toolbar, autosave
+src/lib/importFile.ts      file to HTML conversion
+tests/                     Vitest tests
+```
 
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+See `ARCHITECTURE.md` and `AI_WORKFLOW.md` for design notes.

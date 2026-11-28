@@ -1,69 +1,78 @@
-import Image from "next/image";
-import styles from "./page.module.css";
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { getUser } from "@/lib/supabase/server";
+import { createDocument, signOut } from "./actions";
+import UploadForm from "@/components/UploadForm";
 
-export default function Home() {
+type Row = { id: string; title: string; updated_at: string; owner_id: string; owner: { display_name: string } | null };
+
+function when(iso: string) {
+  return new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+}
+
+export default async function Home() {
+  const { supabase, user } = await getUser();
+  if (!user) redirect("/login");
+
+  const [{ data: me }, { data: docs, error }] = await Promise.all([
+    supabase.from("profiles").select("display_name").eq("id", user.id).single(),
+    supabase
+      .from("documents")
+      .select("id, title, updated_at, owner_id, owner:profiles!documents_owner_id_fkey(display_name)")
+      .order("updated_at", { ascending: false })
+      .returns<Row[]>(),
+  ]);
+
+  const mine = (docs ?? []).filter((d) => d.owner_id === user.id);
+  const shared = (docs ?? []).filter((d) => d.owner_id !== user.id);
+
   return (
-    <div className={styles.page}>
-      <main className={styles.main}>
-        <Image
-          className={styles.logo}
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className={styles.intro}>
-          <h1>
-            To get started, edit the{" "}
-            <code className={styles.code}>page.tsx</code> file.
-          </h1>
-          <p>
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className={styles.ctas}>
-          <a
-            className={styles.primary}
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className={styles.logo}
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className={styles.secondary}
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
+    <div className="shell">
+      <header className="top">
+        <div className="brand"><i />Draftroom</div>
+        <span className="muted">Signed in as {me?.display_name ?? user.email}</span>
+        <form action={signOut}><button>Sign out</button></form>
+      </header>
+
+      <section className="actions">
+        <form action={createDocument}><button className="primary">New document</button></form>
+        <UploadForm />
+      </section>
+
+      {error && <p className="err">Could not load documents. Refresh to try again.</p>}
+
+      <div className="cols">
+        <section>
+          <h2>My documents</h2>
+          <DocList rows={mine} empty="No documents yet. Create one or import a file." />
+        </section>
+        <section>
+          <h2>Shared with me</h2>
+          <DocList rows={shared} empty="Nothing has been shared with you yet." showOwner />
+        </section>
+      </div>
     </div>
   );
 }
+
+function DocList({ rows, empty, showOwner }: { rows: Row[]; empty: string; showOwner?: boolean }) {
+  if (!rows.length) return <p className="muted">{empty}</p>;
+  return (
+    <ul className="docs">
+      {rows.map((d) => (
+        <li key={d.id}>
+          <Link href={`/docs/${d.id}`}>
+            <span className="t">{d.title}</span>
+            <span className="muted">
+              {showOwner ? `${d.owner?.display_name ?? "Unknown"} · ` : ""}
+              {when(d.updated_at)}
+            </span>
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+// Per-user data: render on every request.
+export const instant = false;
