@@ -23,7 +23,14 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
 
   const isOwner = doc.owner_id === user.id;
   let shares: { user_id: string; display_name: string; email: string }[] = [];
+  let people: { email: string; display_name: string }[] = [];
   if (isOwner) {
+    const { data: all } = await supabase
+      .from("profiles")
+      .select("email, display_name")
+      .neq("id", user.id)
+      .order("display_name");
+    people = all ?? [];
     const { data } = await supabase
       .from("document_shares")
       .select("user_id, profile:profiles!document_shares_user_id_fkey(display_name, email)")
@@ -41,7 +48,7 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
         </span>
         {isOwner && (
           <>
-            <SharePanel docId={doc.id} shares={shares} />
+            <SharePanel docId={doc.id} shares={shares} people={people} />
             <form action={deleteDocument.bind(null, doc.id)}><button className="danger">Delete</button></form>
           </>
         )}

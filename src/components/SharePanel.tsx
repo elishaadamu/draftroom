@@ -5,11 +5,15 @@ import { shareDocument, unshareDocument } from "@/app/actions";
 
 type Share = { user_id: string; display_name: string; email: string };
 
-export default function SharePanel({ docId, shares }: { docId: string; shares: Share[] }) {
+type Person = { email: string; display_name: string };
+
+export default function SharePanel({ docId, shares, people }: { docId: string; shares: Share[]; people: Person[] }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [email, setEmail] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  const sharedEmails = new Set(shares.map((s) => s.email));
+  const available = people.filter((p) => !sharedEmails.has(p.email));
 
   const add = (e: React.FormEvent) => {
     e.preventDefault();
@@ -33,10 +37,15 @@ export default function SharePanel({ docId, shares }: { docId: string; shares: S
       </button>
       <dialog ref={dialog} className="share">
         <h2>Share document</h2>
-        <p className="muted">People you add can open and edit it. Only you can share or delete it.</p>
+        <p className="muted">People you add can open and edit it. Only you, the owner, can share or delete it.</p>
         <form onSubmit={add} className="row">
-          <input type="email" required placeholder="bob@draftroom.test" aria-label="Email to share with" value={email} onChange={(e) => setEmail(e.target.value)} />
-          <button className="primary" disabled={pending}>{pending ? "…" : "Add"}</button>
+          <select required aria-label="Person to share with" value={email} onChange={(e) => setEmail(e.target.value)} disabled={!available.length}>
+            <option value="">{available.length ? "Choose a person…" : "Everyone already has access"}</option>
+            {available.map((p) => (
+              <option key={p.email} value={p.email}>{p.display_name} ({p.email})</option>
+            ))}
+          </select>
+          <button className="primary" disabled={pending || !email}>{pending ? "…" : "Add"}</button>
         </form>
         {error && <p className="err" role="alert">{error}</p>}
         <ul className="people">
