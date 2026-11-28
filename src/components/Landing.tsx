@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { SITE } from "@/lib/site";
+import LogoMark from "@/components/LogoMark";
 
 const FEATURES = [
   {
@@ -29,18 +31,40 @@ const STEPS = [
   { n: "3", title: "Share it", body: "Choose a teammate. It appears in their “Shared with me” list." },
 ];
 
+// Structured data so search engines understand what Draftroom is.
+const JSON_LD = {
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  name: SITE.name,
+  url: SITE.url,
+  description: SITE.description,
+  applicationCategory: "BusinessApplication",
+  operatingSystem: "Web",
+  offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+  featureList: [
+    "Rich-text editing with headings, lists and quotes",
+    "Import .txt, .md and .docx files",
+    "Share with view or edit access",
+    "Email invites for people without an account",
+    "Request edit access",
+    "Autosave",
+  ],
+};
+
 export default function Landing() {
   return (
     <div className="landing">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(JSON_LD).replace(/</g, "\\u003c") }} />
       <header className="lnav">
-        <div className="brand"><i />Draftroom</div>
-        <nav>
+        <div className="brand"><LogoMark />Draftroom</div>
+        <nav aria-label="Main">
           <a href="#features">Features</a>
           <a href="#how">How it works</a>
           <Link href="/login" className="navbtn">Sign in</Link>
         </nav>
       </header>
 
+      <main>
       <section className="hero">
         <div className="herotext">
           <h1>Shared documents for teams that move fast.</h1>
@@ -107,8 +131,10 @@ export default function Landing() {
         <Link href="/login?mode=signup" className="btn primary">Create a free account</Link>
       </section>
 
+      </main>
+
       <footer className="lfoot">
-        <div className="brand"><i />Draftroom</div>
+        <div className="brand"><LogoMark />Draftroom</div>
         <span className="muted">A lightweight collaborative editor. Built with Next.js, Supabase and Tiptap.</span>
       </footer>
     </div>

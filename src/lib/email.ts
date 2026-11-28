@@ -41,11 +41,21 @@ export async function sendEmail(to: string, subject: string, html: string, text:
 
 const roleText = (r: Role) => (r === "editor" ? "edit" : "view");
 
+/** Logo for emails. Mail apps can't load images from localhost, so use a drawn mark until the site is deployed. */
+function brandHtml() {
+  const base = process.env.APP_URL?.replace(/\/$/, "");
+  const mark =
+    base && !/localhost|127\.0\.0\.1/.test(base)
+      ? `<img src="${esc(base)}/brand/logo-mark.png" width="28" height="28" alt="" style="vertical-align:middle;margin-right:8px;border:0">`
+      : `<span style="display:inline-block;width:12px;height:16px;background:#b8f5d0;border:2px solid #111;border-radius:2px;vertical-align:-2px;margin-right:8px"></span>`;
+  return `<div style="font-weight:700;font-size:18px;margin-bottom:18px">${mark}Draftroom</div>`;
+}
+
 function layout(heading: string, body: string, button: { label: string; url: string }) {
   return `<!doctype html><html><body style="margin:0;background:#f4f4f2;font-family:Inter,Arial,sans-serif;color:#111">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:32px 16px">
 <table role="presentation" width="100%" style="max-width:520px;background:#fff;border:1px solid #e2e2de;border-radius:12px" cellpadding="0" cellspacing="0"><tr><td style="padding:28px">
-<div style="font-weight:700;font-size:18px;margin-bottom:18px"><span style="display:inline-block;width:12px;height:16px;background:#b8f5d0;border:2px solid #111;border-radius:2px;vertical-align:-2px;margin-right:8px"></span>Draftroom</div>
+${brandHtml()}
 <h1 style="font-size:22px;line-height:1.25;margin:0 0 12px">${heading}</h1>
 <div style="font-size:15px;line-height:1.55;color:#333">${body}</div>
 <p style="margin:24px 0 8px"><a href="${esc(button.url)}" style="display:inline-block;background:#111;color:#fff;text-decoration:none;font-weight:600;padding:12px 20px;border-radius:8px">${button.label}</a></p>

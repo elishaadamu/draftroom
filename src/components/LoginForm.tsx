@@ -3,6 +3,7 @@
 import { useActionState, useState } from "react";
 import Link from "next/link";
 import { signIn, signUp, type ActionResult } from "@/app/actions";
+import LogoMark from "@/components/LogoMark";
 
 type Invite = { token: string; email: string; title: string; inviter: string };
 
@@ -26,7 +27,7 @@ export default function LoginForm({
 
   return (
     <main className="login">
-      <Link href="/" className="brand big"><i />Draftroom</Link>
+      <Link href="/" className="brand big"><LogoMark size={44} />Draftroom</Link>
       <form action={signingUp ? upAction : inAction} className="card" key={mode}>
         <h1>{signingUp ? "Create your account" : "Welcome back"}</h1>
         {invite ? (

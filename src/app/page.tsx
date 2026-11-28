@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { connection } from "next/server";
 import { getUser } from "@/lib/supabase/server";
 import { createDocument, signOut } from "./actions";
@@ -5,6 +6,7 @@ import UploadForm from "@/components/UploadForm";
 import Landing from "@/components/Landing";
 import DocBrowser, { type DocCard } from "@/components/DocBrowser";
 import { countWords, htmlToText, initials, snippet } from "@/lib/docStats";
+import LogoMark from "@/components/LogoMark";
 
 type Row = {
   id: string;
@@ -15,6 +17,11 @@ type Row = {
   owner: { display_name: string } | null;
   shares: { role: "viewer" | "editor"; user_id: string; profile: { display_name: string } | null }[];
 };
+
+export async function generateMetadata(): Promise<Metadata> {
+  const { user } = await getUser();
+  return user ? { title: "My documents", robots: { index: false, follow: false } } : {};
+}
 
 export default async function Home() {
   await connection(); // per-user page: render at request time
@@ -59,7 +66,7 @@ export default async function Home() {
   return (
     <div className="shell">
       <header className="top">
-        <div className="brand"><i />Draftroom</div>
+        <div className="brand"><LogoMark />Draftroom</div>
         <div className="me">
           <span className="avatar" aria-hidden="true">{initials(name)}</span>
           <span className="mename">{name}<small>{user.email}</small></span>
@@ -92,3 +99,6 @@ export default async function Home() {
     </div>
   );
 }
+
+// Per-user data: render on every request.
+export const instant = false;

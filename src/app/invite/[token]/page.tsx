@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
@@ -5,6 +6,12 @@ import { getUser } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { acceptInvite, getInvite } from "@/lib/invites";
 import { signOut } from "@/app/actions";
+import LogoMark from "@/components/LogoMark";
+
+export const metadata: Metadata = {
+  title: "You've been invited",
+  robots: { index: false, follow: false },
+};
 
 export default async function InvitePage({ params }: { params: Promise<{ token: string }> }) {
   await connection();
@@ -57,8 +64,11 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
     <main className="login">
-      <Link href="/" className="brand big"><i />Draftroom</Link>
+      <Link href="/" className="brand big"><LogoMark size={44} />Draftroom</Link>
       <div className="card invite">{children}</div>
     </main>
   );
 }
+
+// Depends on the URL and session: render on every request.
+export const instant = false;

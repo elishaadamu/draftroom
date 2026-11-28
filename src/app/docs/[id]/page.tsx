@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { connection } from "next/server";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -7,8 +8,17 @@ import Editor from "@/components/Editor";
 import SharePanel, { type Share, type Invite, type Request } from "@/components/SharePanel";
 import RequestAccess from "@/components/RequestAccess";
 import { deleteDocument } from "@/app/actions";
+import LogoMark from "@/components/LogoMark";
 
 type Role = "viewer" | "editor";
+
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const { id } = await params;
+  const { supabase } = await getUser();
+  // RLS: only people with access get the real title.
+  const { data } = await supabase.from("documents").select("title").eq("id", id).maybeSingle();
+  return { title: data?.title ?? "Document", robots: { index: false, follow: false } };
+}
 
 export default async function DocPage({ params }: { params: Promise<{ id: string }> }) {
   await connection(); // per-user page: render at request time
@@ -112,8 +122,11 @@ function Header({ children }: { children?: React.ReactNode }) {
   return (
     <header className="top">
       <Link href="/" className="back" aria-label="Back to all documents">← All documents</Link>
-      <Link href="/" className="brand"><i />Draftroom</Link>
+      <Link href="/" className="brand"><LogoMark />Draftroom</Link>
       {children}
     </header>
   );
 }
+
+// Per-user data: render on every request.
+export const instant = false;
