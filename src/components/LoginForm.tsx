@@ -3,6 +3,7 @@
 import { useActionState, useState } from "react";
 import Link from "next/link";
 import { signIn, signUp, type ActionResult } from "@/app/actions";
+import PasswordInput from "@/components/PasswordInput";
 import LogoMark from "@/components/LogoMark";
 
 type Invite = { token: string; email: string; title: string; inviter: string };
@@ -50,9 +51,8 @@ export default function LoginForm({
         {invite && <span className="muted">The invite was sent to this address, so it can&rsquo;t be changed.</span>}
         <label>
           Password
-          <input
+          <PasswordInput
             name="password"
-            type="password"
             required
             minLength={signingUp ? 8 : undefined}
             autoComplete={signingUp ? "new-password" : "current-password"}

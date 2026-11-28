@@ -284,3 +284,9 @@ dialog.modal p { margin: 0 0 4px; color: #444; font-size: 15px; }
 .toast button:hover { color: #fff; }
 @keyframes slidein { from { opacity: 0; transform: translateY(8px); } }
 @media (prefers-reduced-motion: reduce) { .toast, dialog.modal[open] { animation: none; transition: none; } }
+
+/* ---------- Password show/hide ---------- */
+.pwfield { position: relative; display: block; }
+.pwfield input { width: 100%; min-height: 44px; padding: 0 48px 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--sheet); font-size: 16px; }
+.pweye { position: absolute; top: 50%; right: 4px; transform: translateY(-50%); min-height: 36px; width: 40px; padding: 0; border: 0; background: none; color: var(--mute); display: grid; place-items: center; }
+.pweye:hover, .pweye[aria-pressed="true"] { color: #111; }
