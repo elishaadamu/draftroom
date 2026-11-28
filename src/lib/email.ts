@@ -5,45 +5,64 @@ import { escapeHtml as esc } from "@/lib/importFile";
 
 export type Role = "viewer" | "editor";
 
+/** Reads an env var, tolerating quotes pasted into a hosting dashboard ("value" or 'value'). */
+function env(name: string) {
+  return process.env[name]?.trim().replace(/^(["'])(.*)\1$/, "$2").trim() || undefined;
+}
+
 let transport: ReturnType<typeof nodemailer.createTransport> | null = null;
 function getTransport() {
-  const user = process.env.GMAIL_USER;
-  const pass = process.env.GMAIL_APP_PASSWORD?.replace(/\s+/g, "");
+  const user = env("GMAIL_USER");
+  const pass = env("GMAIL_APP_PASSWORD")?.replace(/\s+/g, "");
   if (!user || !pass) return null;
   transport ??= nodemailer.createTransport({ service: "gmail", auth: { user, pass } });
   return transport;
 }
 
+export type SendResult = { ok: true } | { ok: false; reason: "not-configured" | "auth" | "other" };
+
 /** Base URL for links in emails: APP_URL if set, otherwise the current request's host. */
 export async function appUrl() {
-  if (process.env.APP_URL) return process.env.APP_URL.replace(/\/$/, "");
+  const configured = env("APP_URL");
+  if (configured) return configured.replace(/\/$/, "");
   const h = await headers();
   const host = h.get("x-forwarded-host") ?? h.get("host") ?? "localhost:3000";
   const proto = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
   return `${proto}://${host}`;
 }
 
-/** Sends an email. Returns false instead of throwing, so a mail problem never blocks sharing. */
-export async function sendEmail(to: string, subject: string, html: string, text: string) {
+/** Sends an email. Never throws, so a mail problem never blocks sharing. */
+export async function sendEmail(to: string, subject: string, html: string, text: string): Promise<SendResult> {
   const t = getTransport();
   if (!t) {
-    console.warn("Email not configured (GMAIL_USER / GMAIL_APP_PASSWORD); skipped:", subject);
-    return false;
+    console.warn("Email not configured: set GMAIL_USER and GMAIL_APP_PASSWORD. Skipped:", subject);
+    return { ok: false, reason: "not-configured" };
   }
   try {
-    await t.sendMail({ from: `"Draftroom" <${process.env.GMAIL_USER}>`, to, subject, html, text });
-    return true;
+    await t.sendMail({ from: `"Draftroom" <${env("GMAIL_USER")}>`, to, subject, html, text });
+    return { ok: true };
   } catch (e) {
-    console.error("Email failed:", (e as Error).message);
-    return false;
+    const err = e as Error & { code?: string; responseCode?: number };
+    console.error("Email failed:", err.code, err.responseCode, err.message);
+    const auth = err.code === "EAUTH" || err.responseCode === 535 || err.responseCode === 534;
+    return { ok: false, reason: auth ? "auth" : "other" };
   }
+}
+
+export function emailProblem(r: SendResult) {
+  if (r.ok) return "";
+  return r.reason === "not-configured"
+    ? "Email isn't set up on the server (GMAIL_USER / GMAIL_APP_PASSWORD missing)."
+    : r.reason === "auth"
+      ? "Gmail rejected the login. Check GMAIL_USER and GMAIL_APP_PASSWORD."
+      : "The email service had a problem.";
 }
 
 const roleText = (r: Role) => (r === "editor" ? "edit" : "view");
 
 /** Logo for emails. Mail apps can't load images from localhost, so use a drawn mark until the site is deployed. */
 function brandHtml() {
-  const base = process.env.APP_URL?.replace(/\/$/, "");
+  const base = env("APP_URL")?.replace(/\/$/, "");
   const mark =
     base && !/localhost|127\.0\.0\.1/.test(base)
       ? `<img src="${esc(base)}/brand/logo-mark.png" width="28" height="28" alt="" style="vertical-align:middle;margin-right:8px;border:0">`

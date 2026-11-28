@@ -4,7 +4,7 @@ export const SITE = {
   title: "Draftroom: shared documents for teams",
   description:
     "Draftroom is a lightweight collaborative document editor. Write with rich formatting, import .txt, .md and .docx files, and share documents with view or edit access. Free to start.",
-  url: (process.env.APP_URL ?? "http://localhost:3000").replace(/\/$/, ""),
+  url: (process.env.APP_URL?.trim().replace(/^(["'])(.*)\1$/, "$2") || "http://localhost:3000").replace(/\/$/, ""),
   keywords: [
     "collaborative document editor",
     "online document editor",

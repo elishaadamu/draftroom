@@ -7,7 +7,7 @@ import { getUser } from "@/lib/supabase/server";
 import { fileToHtml, validateUpload } from "@/lib/importFile";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { acceptAllInvitesFor, acceptInvite } from "@/lib/invites";
-import { appUrl, decisionEmail, requestEmail, sendEmail, shareEmail } from "@/lib/email";
+import { appUrl, decisionEmail, emailProblem, requestEmail, sendEmail, shareEmail } from "@/lib/email";
 
 export type ActionResult = { error?: string; ok?: boolean; message?: string };
 
@@ -198,9 +198,9 @@ export async function shareDocument(id: string, rawEmail: string, rawRole: strin
   const who = person ? "Shared" : "Invite created";
   return {
     ok: true,
-    message: sent
+    message: sent.ok
       ? `${who}. We emailed ${to}.`
-      : `${who}, but the email could not be sent. Copy this link to them: ${link}`,
+      : `${who}, but the email could not be sent. ${emailProblem(sent)} Copy this link to them: ${link}`,
   };
 }
 
