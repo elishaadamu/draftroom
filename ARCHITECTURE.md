@@ -24,7 +24,7 @@ Server actions also check ownership before sharing, which gives friendlier error
 - **Last write wins.** Two people editing the same document at the same moment can overwrite each other. Real-time collaboration (for example Yjs) was the biggest deliberate cut.
 - **One permission level for shared users (editor).** Viewer and editor roles would be the next step.
 - **Import creates a new document** instead of merging into an existing one. It is the simplest useful behaviour.
-- **Seeded accounts with email and password** instead of signup or magic links, so reviewers can test sharing in seconds.
+- **Instant sign-up with email and password.** Accounts are created already confirmed on the server, so reviewers can make two accounts and test sharing in seconds without email round trips.
 
 ## What I'd build next with another 2-4 hours
 1. Viewer/editor roles on shares.

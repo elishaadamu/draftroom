@@ -1,80 +1,93 @@
 import { connection } from "next/server";
-import Link from "next/link";
-import { redirect } from "next/navigation";
 import { getUser } from "@/lib/supabase/server";
 import { createDocument, signOut } from "./actions";
 import UploadForm from "@/components/UploadForm";
+import Landing from "@/components/Landing";
+import DocBrowser, { type DocCard } from "@/components/DocBrowser";
+import { countWords, htmlToText, initials, snippet } from "@/lib/docStats";
 
-type Row = { id: string; title: string; updated_at: string; owner_id: string; owner: { display_name: string } | null };
-
-function when(iso: string) {
-  return new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-}
+type Row = {
+  id: string;
+  title: string;
+  content: string;
+  updated_at: string;
+  owner_id: string;
+  owner: { display_name: string } | null;
+  shares: { profile: { display_name: string } | null }[];
+};
 
 export default async function Home() {
   await connection(); // per-user page: render at request time
   const { supabase, user } = await getUser();
-  if (!user) redirect("/login");
+  if (!user) return <Landing />;
 
-  const [{ data: me }, { data: docs, error }] = await Promise.all([
+  const [{ data: me }, { data: rows, error }] = await Promise.all([
     supabase.from("profiles").select("display_name").eq("id", user.id).single(),
     supabase
       .from("documents")
-      .select("id, title, updated_at, owner_id, owner:profiles!documents_owner_id_fkey(display_name)")
+      .select(
+        "id, title, content, updated_at, owner_id, owner:profiles!documents_owner_id_fkey(display_name), shares:document_shares(profile:profiles!document_shares_user_id_fkey(display_name))",
+      )
       .order("updated_at", { ascending: false })
       .returns<Row[]>(),
   ]);
 
-  const mine = (docs ?? []).filter((d) => d.owner_id === user.id);
-  const shared = (docs ?? []).filter((d) => d.owner_id !== user.id);
+  const docs: DocCard[] = (rows ?? []).map((d) => {
+    const text = htmlToText(d.content);
+    return {
+      id: d.id,
+      title: d.title,
+      snippet: snippet(d.content),
+      words: countWords(text),
+      updatedAt: d.updated_at,
+      mine: d.owner_id === user.id,
+      ownerName: d.owner?.display_name ?? "Unknown",
+      sharedWith: d.owner_id === user.id ? d.shares.map((s) => s.profile?.display_name ?? "Someone") : [],
+    };
+  });
+
+  const name = me?.display_name ?? user.email ?? "there";
+  const mine = docs.filter((d) => d.mine);
+  const stats = [
+    { label: "My documents", value: mine.length },
+    { label: "Shared with me", value: docs.length - mine.length },
+    { label: "I've shared", value: mine.filter((d) => d.sharedWith.length).length },
+    { label: "Words written", value: mine.reduce((n, d) => n + d.words, 0).toLocaleString("en-GB") },
+  ];
 
   return (
     <div className="shell">
       <header className="top">
         <div className="brand"><i />Draftroom</div>
-        <span className="muted">Signed in as {me?.display_name ?? user.email}</span>
+        <div className="me">
+          <span className="avatar" aria-hidden="true">{initials(name)}</span>
+          <span className="mename">{name}<small>{user.email}</small></span>
+        </div>
         <form action={signOut}><button>Sign out</button></form>
       </header>
 
-      <section className="actions">
-        <form action={createDocument}><button className="primary">New document</button></form>
-        <UploadForm />
+      <section className="welcome">
+        <div>
+          <h1>Welcome back, {name.split(" ")[0]}.</h1>
+          <p className="muted">Pick up where you left off, start something new, or bring in a file.</p>
+        </div>
+        <div className="actions">
+          <form action={createDocument}><button className="primary big">+ New document</button></form>
+          <UploadForm />
+        </div>
       </section>
 
-      {error && <p className="err">Could not load documents. Refresh to try again.</p>}
+      <dl className="stats">
+        {stats.map((s) => (
+          <div key={s.label}><dt>{s.label}</dt><dd>{s.value}</dd></div>
+        ))}
+      </dl>
 
-      <div className="cols">
-        <section>
-          <h2>My documents</h2>
-          <DocList rows={mine} empty="No documents yet. Create one or import a file." />
-        </section>
-        <section>
-          <h2>Shared with me</h2>
-          <DocList rows={shared} empty="Nothing has been shared with you yet." showOwner />
-        </section>
-      </div>
+      {error ? (
+        <p className="err">Could not load your documents. Refresh the page to try again.</p>
+      ) : (
+        <DocBrowser docs={docs} />
+      )}
     </div>
   );
 }
-
-function DocList({ rows, empty, showOwner }: { rows: Row[]; empty: string; showOwner?: boolean }) {
-  if (!rows.length) return <p className="muted">{empty}</p>;
-  return (
-    <ul className="docs">
-      {rows.map((d) => (
-        <li key={d.id}>
-          <Link href={`/docs/${d.id}`}>
-            <span className="t">{d.title}</span>
-            <span className="muted">
-              {showOwner ? `${d.owner?.display_name ?? "Unknown"} · ` : ""}
-              {when(d.updated_at)}
-            </span>
-          </Link>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-// Per-user data: render on every request.
-export const instant = false;

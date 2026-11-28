@@ -1,20 +1,35 @@
 // Checks the sharing rules against a real Supabase project (row level security).
-// Runs when .env.local has Supabase keys and the demo accounts are seeded; skipped otherwise.
+// Creates three throwaway users with the service role key, and deletes them afterwards.
+// Runs when .env.local has the Supabase keys; skipped otherwise.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 const URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-const PASSWORD = "draftroom-demo";
+const SERVICE = process.env.SUPABASE_SERVICE_ROLE_KEY;
+const PASSWORD = `test-${crypto.randomUUID()}`;
+const RUN = Date.now();
+const createdIds: string[] = [];
 
-async function signIn(name: string) {
+async function makeUser(name: string) {
+  const admin = createClient(URL!, SERVICE!, { auth: { persistSession: false } });
+  const email = `${name}-${RUN}@access-test.invalid`;
+  const { data: created, error: createError } = await admin.auth.admin.createUser({
+    email,
+    password: PASSWORD,
+    email_confirm: true,
+    user_metadata: { display_name: `Test ${name}` },
+  });
+  if (createError) throw createError;
+  createdIds.push(created.user.id);
+
   const client = createClient(URL!, KEY!, { auth: { persistSession: false } });
-  const { data, error } = await client.auth.signInWithPassword({ email: `${name}@draftroom.test`, password: PASSWORD });
+  const { data, error } = await client.auth.signInWithPassword({ email, password: PASSWORD });
   if (error) throw error;
   return { client, id: data.user.id };
 }
 
-describe.skipIf(!URL || !KEY)("document access rules", () => {
+describe.skipIf(!URL || !KEY || !SERVICE)("document access rules", () => {
   let alice: { client: SupabaseClient; id: string };
   let bob: { client: SupabaseClient; id: string };
   let chen: { client: SupabaseClient; id: string };
@@ -23,7 +38,7 @@ describe.skipIf(!URL || !KEY)("document access rules", () => {
   const canSee = async (c: SupabaseClient) => (await c.from("documents").select("id").eq("id", docId)).data?.length ?? 0;
 
   beforeAll(async () => {
-    [alice, bob, chen] = await Promise.all([signIn("alice"), signIn("bob"), signIn("chen")]);
+    [alice, bob, chen] = await Promise.all([makeUser("alice"), makeUser("bob"), makeUser("chen")]);
     const { data, error } = await alice.client
       .from("documents")
       .insert({ owner_id: alice.id, title: "Access test" })
@@ -34,7 +49,9 @@ describe.skipIf(!URL || !KEY)("document access rules", () => {
   });
 
   afterAll(async () => {
-    if (docId) await alice.client.from("documents").delete().eq("id", docId);
+    // Deleting the users also deletes their documents and shares (cascade).
+    const admin = createClient(URL!, SERVICE!, { auth: { persistSession: false } });
+    await Promise.all(createdIds.map((id) => admin.auth.admin.deleteUser(id)));
   });
 
   it("hides a document from others until it is shared", async () => {

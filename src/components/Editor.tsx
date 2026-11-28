@@ -4,12 +4,40 @@ import { useEditor, EditorContent, useEditorState, type Editor as TEditor } from
 import StarterKit from "@tiptap/starter-kit";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { saveDocument } from "@/app/actions";
+import { countWords, readingMinutes, timeAgo } from "@/lib/docStats";
 
 type Status = "saved" | "saving" | "unsaved" | "error";
 const SAVE_DELAY_MS = 800;
 
-export default function Editor({ id, initialTitle, initialContent }: { id: string; initialTitle: string; initialContent: string }) {
+type Props = {
+  id: string;
+  initialTitle: string;
+  initialContent: string;
+  updatedAt: string;
+  isOwner: boolean;
+  ownerName: string;
+  sharedWith: string[];
+};
+
+const SHORTCUTS: [string, string][] = [
+  ["Bold", "Ctrl/⌘ + B"],
+  ["Italic", "Ctrl/⌘ + I"],
+  ["Underline", "Ctrl/⌘ + U"],
+  ["Strikethrough", "Ctrl/⌘ + Shift + S"],
+  ["Heading 1 / 2 / 3", "Ctrl/⌘ + Alt + 1 / 2 / 3"],
+  ["Bulleted list", "Ctrl/⌘ + Shift + 8, or type - and a space"],
+  ["Numbered list", "Ctrl/⌘ + Shift + 7, or type 1. and a space"],
+  ["Quote", "Ctrl/⌘ + Shift + B, or type > and a space"],
+  ["Undo / Redo", "Ctrl/⌘ + Z / Ctrl/⌘ + Shift + Z"],
+];
+
+export default function Editor({ id, initialTitle, initialContent, updatedAt, isOwner, ownerName, sharedWith }: Props) {
   const [title, setTitle] = useState(initialTitle);
+  const [savedAt, setSavedAt] = useState(updatedAt);
+  const [words, setWords] = useState(0);
+  const [chars, setChars] = useState(0);
+  const [showKeys, setShowKeys] = useState(false);
+  const [, setTick] = useState(0);
   const [status, setStatus] = useState<Status>("saved");
   const [error, setError] = useState<string | null>(null);
   const pending = useRef<{ title?: string; content?: string }>({});
@@ -28,6 +56,7 @@ export default function Editor({ id, initialTitle, initialContent }: { id: strin
       setError(res.error);
     } else if (!Object.keys(pending.current).length) {
       setStatus("saved");
+      setSavedAt(new Date().toISOString());
       setError(null);
     }
   }, [id]);
@@ -41,6 +70,12 @@ export default function Editor({ id, initialTitle, initialContent }: { id: strin
     },
     [flush],
   );
+
+  // Keep "Saved 2 min ago" current.
+  useEffect(() => {
+    const t = setInterval(() => setTick((n) => n + 1), 30000);
+    return () => clearInterval(t);
+  }, []);
 
   // Warn before leaving with unsaved changes.
   useEffect(() => {
@@ -56,8 +91,17 @@ export default function Editor({ id, initialTitle, initialContent }: { id: strin
     content: initialContent,
     immediatelyRender: false,
     editorProps: { attributes: { class: "prose", "aria-label": "Document body" } },
-    onUpdate: ({ editor }) => queue({ content: editor.getHTML() }),
+    onCreate: ({ editor }) => updateCounts(editor.getText()),
+    onUpdate: ({ editor }) => {
+      updateCounts(editor.getText());
+      queue({ content: editor.getHTML() });
+    },
   });
+
+  function updateCounts(text: string) {
+    setWords(countWords(text.trim()));
+    setChars(text.replace(/\s/g, "").length);
+  }
 
   return (
     <div className="editor">
@@ -79,24 +123,54 @@ export default function Editor({ id, initialTitle, initialContent }: { id: strin
           }}
         />
         <span className={`status ${status}`} aria-live="polite">
-          {status === "saved" ? "All changes saved" : status === "saving" ? "Saving…" : status === "unsaved" ? "Unsaved changes" : "Not saved"}
+          {status === "saved" ? `Saved ${timeAgo(savedAt)}` : status === "saving" ? "Saving…" : status === "unsaved" ? "Unsaved changes" : "Not saved"}
         </span>
         {status === "error" && <button onClick={flush}>Retry</button>}
       </div>
+      <div className="docinfo">
+        {isOwner ? (
+          <span>
+            <strong>You own this document.</strong>{" "}
+            {sharedWith.length ? `Shared with ${sharedWith.join(", ")}.` : "Only you can see it. Use Share to add teammates."}
+          </span>
+        ) : (
+          <span>
+            <strong>Shared with you by {ownerName}.</strong> You can edit. Only the owner can share or delete it.
+          </span>
+        )}
+      </div>
       {error && <p className="err" role="alert">{error}</p>}
-      {editor && <Toolbar editor={editor} />}
+      {editor && <Toolbar editor={editor} onHelp={() => setShowKeys((v) => !v)} helpOpen={showKeys} />}
+      {showKeys && (
+        <div className="keys" role="region" aria-label="Keyboard shortcuts">
+          <h3>Keyboard shortcuts</h3>
+          <dl>
+            {SHORTCUTS.map(([what, keys]) => (
+              <div key={what}><dt>{what}</dt><dd>{keys}</dd></div>
+            ))}
+          </dl>
+        </div>
+      )}
       <div className="sheet"><EditorContent editor={editor} /></div>
+      <footer className="edfoot" aria-live="polite">
+        <span>{words.toLocaleString("en-GB")} {words === 1 ? "word" : "words"}</span>
+        <span>{chars.toLocaleString("en-GB")} characters</span>
+        <span>{readingMinutes(words)} min read</span>
+        <span className="muted">Changes save automatically</span>
+      </footer>
     </div>
   );
 }
 
-function Toolbar({ editor }: { editor: TEditor }) {
+function Toolbar({ editor, onHelp, helpOpen }: { editor: TEditor; onHelp: () => void; helpOpen: boolean }) {
   const s = useEditorState({
     editor,
     selector: ({ editor: e }) => ({
       bold: e.isActive("bold"),
       italic: e.isActive("italic"),
       underline: e.isActive("underline"),
+      strike: e.isActive("strike"),
+      quote: e.isActive("blockquote"),
       h1: e.isActive("heading", { level: 1 }),
       h2: e.isActive("heading", { level: 2 }),
       h3: e.isActive("heading", { level: 3 }),
@@ -112,6 +186,7 @@ function Toolbar({ editor }: { editor: TEditor }) {
       <B label="Bold (Ctrl+B)" on={s.bold} run={() => c().toggleBold().run()}><b>B</b></B>
       <B label="Italic (Ctrl+I)" on={s.italic} run={() => c().toggleItalic().run()}><i>I</i></B>
       <B label="Underline (Ctrl+U)" on={s.underline} run={() => c().toggleUnderline().run()}><u>U</u></B>
+      <B label="Strikethrough" on={s.strike} run={() => c().toggleStrike().run()}><s>S</s></B>
       <span className="sep" />
       <B label="Heading 1" on={s.h1} run={() => c().toggleHeading({ level: 1 }).run()}>H1</B>
       <B label="Heading 2" on={s.h2} run={() => c().toggleHeading({ level: 2 }).run()}>H2</B>
@@ -120,9 +195,13 @@ function Toolbar({ editor }: { editor: TEditor }) {
       <span className="sep" />
       <B label="Bulleted list" on={s.ul} run={() => c().toggleBulletList().run()}>• List</B>
       <B label="Numbered list" on={s.ol} run={() => c().toggleOrderedList().run()}>1. List</B>
+      <B label="Quote" on={s.quote} run={() => c().toggleBlockquote().run()}>“ Quote</B>
+      <B label="Divider line" run={() => c().setHorizontalRule().run()}>― Line</B>
       <span className="sep" />
       <B label="Undo" disabled={!s.canUndo} run={() => c().undo().run()}>Undo</B>
       <B label="Redo" disabled={!s.canRedo} run={() => c().redo().run()}>Redo</B>
+      <span className="grow" />
+      <B label="Keyboard shortcuts" on={helpOpen} run={onHelp}>Shortcuts</B>
     </div>
   );
 }

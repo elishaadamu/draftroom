@@ -8,7 +8,7 @@
 - `tests/`: automated tests
 - `VIDEO_URL.txt`: walkthrough video link
 - Live URL: _add here_
-- Demo accounts: alice / bob / chen `@draftroom.test`, password `draftroom-demo`
+- Accounts: reviewers create their own on the sign-in page (no email confirmation). Create two to test sharing.
 
 ## Status
 - Working: _fill in after testing_

@@ -1,7 +1,8 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-// Refreshes the Supabase session cookie and sends signed-out visitors to /login.
+// Refreshes the Supabase session cookie and sends signed-out visitors to /login
+// (except the landing page).
 export async function proxy(request: NextRequest) {
   let response = NextResponse.next({ request });
   const supabase = createServerClient(
@@ -20,8 +21,10 @@ export async function proxy(request: NextRequest) {
   );
 
   const { data } = await supabase.auth.getUser();
-  const onLogin = request.nextUrl.pathname.startsWith("/login");
-  if (!data.user && !onLogin) {
+  const path = request.nextUrl.pathname;
+  const onLogin = path.startsWith("/login");
+  const isPublic = onLogin || path === "/"; // "/" shows the landing page when signed out
+  if (!data.user && !isPublic) {
     return NextResponse.redirect(new URL("/login", request.url));
   }
   if (data.user && onLogin) {

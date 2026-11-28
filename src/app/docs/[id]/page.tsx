@@ -56,7 +56,15 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
           </>
         )}
       </header>
-      <Editor id={doc.id} initialTitle={doc.title} initialContent={doc.content} />
+      <Editor
+        id={doc.id}
+        initialTitle={doc.title}
+        initialContent={doc.content}
+        updatedAt={doc.updated_at}
+        isOwner={isOwner}
+        ownerName={doc.owner?.display_name ?? "another user"}
+        sharedWith={shares.map((s) => s.display_name)}
+      />
     </div>
   );
 }
