@@ -13,6 +13,7 @@ export type DocCard = {
   mine: boolean;
   ownerName: string;
   sharedWith: string[];
+  canEdit: boolean;
 };
 
 type Tab = "all" | "mine" | "shared";
@@ -93,7 +94,7 @@ function Group({ title, docs, empty }: { title: string; docs: DocCard[]; empty: 
                 <div className="body">
                   <div className="row1">
                     <span className="t">{d.title}</span>
-                    <span className={`tag ${d.mine ? "own" : "sh"}`}>{d.mine ? "Owner" : "Shared"}</span>
+                    <span className={`tag ${d.mine ? "own" : "sh"}`}>{d.mine ? "Owner" : d.canEdit ? "Can edit" : "View only"}</span>
                   </div>
                   <p className="snip">{d.snippet || <em className="muted">Empty document</em>}</p>
                   <div className="meta">

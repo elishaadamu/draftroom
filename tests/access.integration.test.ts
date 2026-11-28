@@ -87,4 +87,46 @@ describe.skipIf(!URL || !KEY || !SERVICE)("document access rules", () => {
     await alice.client.from("document_shares").delete().eq("document_id", docId).eq("user_id", bob.id);
     expect(await canSee(bob.client)).toBe(0);
   });
+
+  it("lets a viewer read but not edit", async () => {
+    await alice.client.from("document_shares").insert({ document_id: docId, user_id: chen.id, role: "viewer" });
+    expect(await canSee(chen.client)).toBe(1);
+    const edit = await chen.client.from("documents").update({ content: "<p>viewer edit</p>" }).eq("id", docId).select("id");
+    expect(edit.data ?? []).toHaveLength(0);
+  });
+
+  it("does not let a viewer upgrade their own role", async () => {
+    const up = await chen.client.from("document_shares").update({ role: "editor" }).eq("document_id", docId).eq("user_id", chen.id).select("role");
+    expect(up.data ?? []).toHaveLength(0);
+  });
+
+  it("lets a viewer request edit access, once, and only the owner sees it", async () => {
+    const first = await chen.client.from("access_requests").insert({ document_id: docId, requester_id: chen.id });
+    expect(first.error).toBeNull();
+    const dup = await chen.client.from("access_requests").insert({ document_id: docId, requester_id: chen.id });
+    expect(dup.error?.code).toBe("23505");
+
+    const asOwner = await alice.client.from("access_requests").select("id").eq("document_id", docId);
+    expect(asOwner.data).toHaveLength(1);
+    const asOther = await bob.client.from("access_requests").select("id").eq("document_id", docId);
+    expect(asOther.data ?? []).toHaveLength(0);
+  });
+
+  it("does not let a requester approve their own request", async () => {
+    const res = await chen.client.from("access_requests").update({ status: "approved" }).eq("document_id", docId).select("id");
+    expect(res.data ?? []).toHaveLength(0);
+  });
+
+  it("keeps email invites visible to the owner only", async () => {
+    const add = await alice.client
+      .from("document_invites")
+      .insert({ document_id: docId, email: `new-${RUN}@access-test.invalid`, role: "viewer", invited_by: alice.id });
+    expect(add.error).toBeNull();
+    expect((await alice.client.from("document_invites").select("token").eq("document_id", docId)).data).toHaveLength(1);
+    expect((await chen.client.from("document_invites").select("token").eq("document_id", docId)).data ?? []).toHaveLength(0);
+    const forged = await bob.client
+      .from("document_invites")
+      .insert({ document_id: docId, email: `x-${RUN}@access-test.invalid`, invited_by: bob.id });
+    expect(forged.error).not.toBeNull();
+  });
 });

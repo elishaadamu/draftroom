@@ -16,7 +16,10 @@ To test sharing: create two accounts (for example in a normal and a private brow
 - Create, rename, edit and delete documents. Autosaves as you type, with word count, reading time and last-saved time.
 - Formatting: bold, italic, underline, strikethrough, headings (H1 to H3), bulleted and numbered lists, quotes, divider lines, undo and redo, plus a keyboard-shortcuts panel.
 - **File import:** `.txt`, `.md` and `.docx` files up to 2 MB become a new editable document. Markdown headings, emphasis and lists are kept as formatting.
-- **Sharing:** every document has one owner. The owner picks a teammate from a list of registered users and can remove access. Shared users can read and edit, but cannot share or delete. The home page separates **My documents** from **Shared with me**.
+- **Sharing:** every document has one owner. The owner shares with any email address as **Can view** or **Can edit**, can change a person's access later, and can remove it. The home page separates **My documents** from **Shared with me**.
+- **Email invites:** sharing with someone who has no account emails them a link (Gmail SMTP). The link takes them to sign-up with the invite kept in the URL and their email locked; once they finish, the document opens with the access they were given.
+- **View-only mode:** viewers see the document without the toolbar and can't change it (enforced in the database too).
+- **Access requests:** a viewer, or someone who opens a document link without access, can ask for edit access with an optional message. The owner gets an email, sees the request in the Share dialog, and approves or declines; the requester is emailed the result.
 - Access is enforced in the database with Supabase row level security, not only in the UI.
 
 ## Run locally
@@ -45,12 +48,12 @@ npm run lint
 ```
 
 - `tests/importFile.test.ts`: file import and upload validation (unit tests, no setup needed).
-- `tests/access.integration.test.ts`: sharing rules against the real Supabase database. Signs in as the demo accounts and checks that only the owner and shared users can see a document, only the owner can share or delete it, and nobody can take ownership. It creates three temporary users with the service role key and deletes them afterwards. Runs when `.env.local` is set up; skipped otherwise.
+- `tests/access.integration.test.ts`: sharing rules against the real Supabase database, including viewer vs editor, access requests and invites. Signs in as the demo accounts and checks that only the owner and shared users can see a document, only the owner can share or delete it, and nobody can take ownership. It creates three temporary users with the service role key and deletes them afterwards. Runs when `.env.local` is set up; skipped otherwise.
 
 ## Deploy (Vercel)
 
 1. Push the repo to GitHub and import it in Vercel.
-2. Add `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY` as environment variables. The service role key is used only on the server, to create confirmed accounts at sign-up. Never prefix it with `NEXT_PUBLIC_`.
+2. Add `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `GMAIL_USER`, `GMAIL_APP_PASSWORD` and `APP_URL` (your Vercel URL, used in email links) as environment variables. The service role key is used only on the server, to create confirmed accounts at sign-up. Never prefix it with `NEXT_PUBLIC_`.
 3. Deploy.
 
 ## Project layout
@@ -58,7 +61,10 @@ npm run lint
 ```
 supabase/schema.sql        tables, row level security policies, triggers
 src/proxy.ts               refreshes the session, redirects signed-out users to /login
-src/app/actions.ts         server actions: sign in, create, import, save, share
+src/app/actions.ts         server actions: sign in/up, create, import, save, share, invite, requests
+src/app/invite/[token]     invite link landing page
+src/lib/email.ts           Gmail SMTP and email templates
+src/lib/invites.ts         invite lookup and acceptance
 src/app/page.tsx           landing page (signed out) or dashboard (signed in)
 src/app/docs/[id]/page.tsx document page
 src/components/Editor.tsx  Tiptap editor, toolbar, autosave

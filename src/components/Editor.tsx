@@ -15,6 +15,8 @@ type Props = {
   initialContent: string;
   updatedAt: string;
   isOwner: boolean;
+  /** False for view-only access: no toolbar, no editing, no saving. */
+  canEdit: boolean;
   ownerName: string;
   sharedWith: string[];
 };
@@ -31,7 +33,7 @@ const SHORTCUTS: [string, string][] = [
   ["Undo / Redo", "Ctrl/⌘ + Z / Ctrl/⌘ + Shift + Z"],
 ];
 
-export default function Editor({ id, initialTitle, initialContent, updatedAt, isOwner, ownerName, sharedWith }: Props) {
+export default function Editor({ id, initialTitle, initialContent, updatedAt, isOwner, canEdit, ownerName, sharedWith }: Props) {
   const [title, setTitle] = useState(initialTitle);
   const [savedAt, setSavedAt] = useState(updatedAt);
   const [words, setWords] = useState(0);
@@ -89,6 +91,7 @@ export default function Editor({ id, initialTitle, initialContent, updatedAt, is
   const editor = useEditor({
     extensions: [StarterKit.configure({ heading: { levels: [1, 2, 3] }, link: false })],
     content: initialContent,
+    editable: canEdit,
     immediatelyRender: false,
     editorProps: { attributes: { class: "prose", "aria-label": "Document body" } },
     onCreate: ({ editor }) => updateCounts(editor.getText()),
@@ -111,6 +114,7 @@ export default function Editor({ id, initialTitle, initialContent, updatedAt, is
           aria-label="Document title"
           value={title}
           maxLength={120}
+          readOnly={!canEdit}
           onChange={(e) => {
             setTitle(e.target.value);
             if (e.target.value.trim()) queue({ title: e.target.value.trim() });
@@ -122,9 +126,11 @@ export default function Editor({ id, initialTitle, initialContent, updatedAt, is
             }
           }}
         />
+        {canEdit && (
         <span className={`status ${status}`} aria-live="polite">
           {status === "saved" ? `Saved ${timeAgo(savedAt)}` : status === "saving" ? "Saving…" : status === "unsaved" ? "Unsaved changes" : "Not saved"}
         </span>
+        )}
         {status === "error" && <button onClick={flush}>Retry</button>}
       </div>
       <div className="docinfo">
@@ -135,12 +141,13 @@ export default function Editor({ id, initialTitle, initialContent, updatedAt, is
           </span>
         ) : (
           <span>
-            <strong>Shared with you by {ownerName}.</strong> You can edit. Only the owner can share or delete it.
+            <strong>Shared with you by {ownerName}.</strong>{" "}
+            {canEdit ? "You can edit. Only the owner can share or delete it." : "You have view-only access."}
           </span>
         )}
       </div>
       {error && <p className="err" role="alert">{error}</p>}
-      {editor && <Toolbar editor={editor} onHelp={() => setShowKeys((v) => !v)} helpOpen={showKeys} />}
+      {editor && canEdit && <Toolbar editor={editor} onHelp={() => setShowKeys((v) => !v)} helpOpen={showKeys} />}
       {showKeys && (
         <div className="keys" role="region" aria-label="Keyboard shortcuts">
           <h3>Keyboard shortcuts</h3>
@@ -151,12 +158,12 @@ export default function Editor({ id, initialTitle, initialContent, updatedAt, is
           </dl>
         </div>
       )}
-      <div className="sheet"><EditorContent editor={editor} /></div>
+      <div className={`sheet ${canEdit ? "" : "readonly"}`}><EditorContent editor={editor} /></div>
       <footer className="edfoot" aria-live="polite">
         <span>{words.toLocaleString("en-GB")} {words === 1 ? "word" : "words"}</span>
         <span>{chars.toLocaleString("en-GB")} characters</span>
         <span>{readingMinutes(words)} min read</span>
-        <span className="muted">Changes save automatically</span>
+        <span className="muted">{canEdit ? "Changes save automatically" : "Read-only"}</span>
       </footer>
     </div>
   );

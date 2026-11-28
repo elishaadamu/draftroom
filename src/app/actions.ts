@@ -6,12 +6,18 @@ import { z } from "zod";
 import { getUser } from "@/lib/supabase/server";
 import { fileToHtml, validateUpload } from "@/lib/importFile";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { acceptAllInvitesFor, acceptInvite } from "@/lib/invites";
+import { appUrl, decisionEmail, requestEmail, sendEmail, shareEmail } from "@/lib/email";
 
-export type ActionResult = { error?: string; ok?: boolean };
+export type ActionResult = { error?: string; ok?: boolean; message?: string };
 
 const email = z.string().trim().toLowerCase().email("Enter a valid email address.");
 const title = z.string().trim().min(1, "Title cannot be empty.").max(120, "Title is too long (120 max).");
 const docId = z.string().uuid("Invalid document id.");
+const role = z.enum(["viewer", "editor"], { message: "Choose view or edit access." });
+const inviteToken = z.string().uuid().optional().catch(undefined);
+// Only same-site document paths, so the "next" parameter can't redirect elsewhere.
+const nextPath = z.string().regex(/^\/docs\/[0-9a-f-]{36}$/i).optional().catch(undefined);
 
 async function requireUser() {
   const { supabase, user } = await getUser();
@@ -19,15 +25,30 @@ async function requireUser() {
   return { supabase, user };
 }
 
+/** Where to go after signing in: the invited document if there is a valid invite, else home. */
+async function afterAuth(user: { id: string; email?: string }, token?: string, next?: string): Promise<ActionResult> {
+  if (token) {
+    const res = await acceptInvite(token, user);
+    if ("error" in res) return { error: res.error };
+    redirect(`/docs/${res.documentId}`);
+  }
+  redirect(next ?? "/");
+}
+
 export async function signIn(_: ActionResult, form: FormData): Promise<ActionResult> {
   const parsed = z
-    .object({ email, password: z.string().min(1, "Enter your password.") })
-    .safeParse({ email: form.get("email"), password: form.get("password") });
+    .object({ email, password: z.string().min(1, "Enter your password."), invite: inviteToken, next: nextPath })
+    .safeParse({
+      email: form.get("email"),
+      password: form.get("password"),
+      invite: form.get("invite") || undefined,
+      next: form.get("next") || undefined,
+    });
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const { supabase } = await getUser();
-  const { error } = await supabase.auth.signInWithPassword(parsed.data);
+  const { data, error } = await supabase.auth.signInWithPassword({ email: parsed.data.email, password: parsed.data.password });
   if (error) return { error: "Wrong email or password." };
-  redirect("/");
+  return afterAuth(data.user, parsed.data.invite, parsed.data.next);
 }
 
 export async function signUp(_: ActionResult, form: FormData): Promise<ActionResult> {
@@ -36,10 +57,18 @@ export async function signUp(_: ActionResult, form: FormData): Promise<ActionRes
       name: z.string().trim().min(1, "Enter your name.").max(60, "Name is too long."),
       email,
       password: z.string().min(8, "Password must be at least 8 characters.").max(72, "Password is too long."),
+      invite: inviteToken,
+      next: nextPath,
     })
-    .safeParse({ name: form.get("name"), email: form.get("email"), password: form.get("password") });
+    .safeParse({
+      name: form.get("name"),
+      email: form.get("email"),
+      password: form.get("password"),
+      invite: form.get("invite") || undefined,
+      next: form.get("next") || undefined,
+    });
   if (!parsed.success) return { error: parsed.error.issues[0].message };
-  const { name, ...creds } = parsed.data;
+  const { name, invite, next, ...creds } = parsed.data;
 
   // Created as confirmed so people can start right away (no email round trip).
   const { error } = await createAdminClient().auth.admin.createUser({
@@ -51,9 +80,11 @@ export async function signUp(_: ActionResult, form: FormData): Promise<ActionRes
     return { error: /already|registered|exists/i.test(error.message) ? "An account with that email already exists. Sign in instead." : "Could not create the account." };
   }
   const { supabase } = await getUser();
-  const { error: signInError } = await supabase.auth.signInWithPassword(creds);
+  const { data, error: signInError } = await supabase.auth.signInWithPassword(creds);
   if (signInError) return { error: "Account created, but sign-in failed. Try signing in." };
-  redirect("/");
+
+  await acceptAllInvitesFor(data.user);
+  return afterAuth(data.user, invite, next);
 }
 
 export async function signOut() {
@@ -103,10 +134,10 @@ export async function saveDocument(id: string, input: { title?: string; content?
   if (!parsed.success) return { error: parsed.error.issues[0].message };
 
   const { id: _id, ...patch } = parsed.data;
-  // RLS limits this to documents the user owns or that are shared with them.
+  // RLS limits this to the owner and people with editor access.
   const { data, error } = await supabase.from("documents").update(patch).eq("id", _id).select("id");
   if (error) return { error: "Save failed. Check your connection and try again." };
-  if (!data?.length) return { error: "You no longer have access to this document." };
+  if (!data?.length) return { error: "You don't have edit access to this document anymore." };
   revalidatePath("/");
   return { ok: true };
 }
@@ -118,22 +149,73 @@ export async function deleteDocument(id: string) {
   redirect("/");
 }
 
-export async function shareDocument(id: string, rawEmail: string): Promise<ActionResult> {
+/** Loads a document the current user owns, plus the owner's display name. */
+async function ownedDoc(id: string) {
   const { supabase, user } = await requireUser();
-  const parsed = z.object({ id: docId, email }).safeParse({ id, email: rawEmail });
+  const { data: doc } = await supabase.from("documents").select("id, title, owner_id").eq("id", id).maybeSingle();
+  if (!doc || doc.owner_id !== user.id) return null;
+  const { data: me } = await supabase.from("profiles").select("display_name").eq("id", user.id).single();
+  return { supabase, user, doc, ownerName: me?.display_name ?? user.email ?? "Someone" };
+}
+
+/**
+ * Shares with any email address. Registered users get access straight away;
+ * anyone else gets an invite link that asks them to sign up first.
+ */
+export async function shareDocument(id: string, rawEmail: string, rawRole: string): Promise<ActionResult> {
+  const parsed = z.object({ id: docId, email, role }).safeParse({ id, email: rawEmail, role: rawRole });
   if (!parsed.success) return { error: parsed.error.issues[0].message };
+  const { id: documentId, email: to, role: r } = parsed.data;
 
-  const { data: doc } = await supabase.from("documents").select("owner_id").eq("id", parsed.data.id).single();
-  if (!doc || doc.owner_id !== user.id) return { error: "Only the owner can share this document." };
+  const owned = await ownedDoc(documentId);
+  if (!owned) return { error: "Only the owner can share this document." };
+  const { supabase, user, doc, ownerName } = owned;
+  if (to === user.email?.toLowerCase()) return { error: "You already own this document." };
 
-  const { data: person } = await supabase.from("profiles").select("id").eq("email", parsed.data.email).maybeSingle();
-  if (!person) return { error: "No user with that email." };
-  if (person.id === user.id) return { error: "You already own this document." };
+  const base = await appUrl();
+  const { data: person } = await supabase.from("profiles").select("id").eq("email", to).maybeSingle();
 
-  const { error } = await supabase.from("document_shares").insert({ document_id: parsed.data.id, user_id: person.id });
-  if (error?.code === "23505") return { error: "Already shared with that person." };
-  if (error) return { error: "Could not share the document." };
-  revalidatePath(`/docs/${parsed.data.id}`);
+  let link: string;
+  if (person) {
+    const { error } = await supabase
+      .from("document_shares")
+      .upsert({ document_id: documentId, user_id: person.id, role: r }, { onConflict: "document_id,user_id" });
+    if (error) return { error: "Could not share the document." };
+    link = `${base}/docs/${documentId}`;
+  } else {
+    const { data: invite, error } = await supabase
+      .from("document_invites")
+      .upsert({ document_id: documentId, email: to, role: r, invited_by: user.id }, { onConflict: "document_id,email" })
+      .select("token")
+      .single();
+    if (error || !invite) return { error: "Could not create the invite." };
+    link = `${base}/invite/${invite.token}`;
+  }
+
+  const mail = shareEmail({ inviter: ownerName, title: doc.title, role: r, url: link, needsAccount: !person });
+  const sent = await sendEmail(to, mail.subject, mail.html, mail.text);
+  revalidatePath(`/docs/${documentId}`);
+  const who = person ? "Shared" : "Invite created";
+  return {
+    ok: true,
+    message: sent
+      ? `${who}. We emailed ${to}.`
+      : `${who}, but the email could not be sent. Copy this link to them: ${link}`,
+  };
+}
+
+export async function updateShareRole(id: string, userId: string, rawRole: string): Promise<ActionResult> {
+  const { supabase } = await requireUser();
+  const parsed = z.object({ id: docId, userId: z.string().uuid(), role }).safeParse({ id, userId, role: rawRole });
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
+  const { data, error } = await supabase
+    .from("document_shares")
+    .update({ role: parsed.data.role })
+    .eq("document_id", parsed.data.id)
+    .eq("user_id", parsed.data.userId)
+    .select("user_id");
+  if (error || !data?.length) return { error: "Could not change access." };
+  revalidatePath(`/docs/${id}`);
   return { ok: true };
 }
 
@@ -145,6 +227,88 @@ export async function unshareDocument(id: string, userId: string): Promise<Actio
     .eq("document_id", docId.parse(id))
     .eq("user_id", z.string().uuid().parse(userId));
   if (error) return { error: "Could not remove access." };
+  revalidatePath(`/docs/${id}`);
+  return { ok: true };
+}
+
+export async function revokeInvite(id: string, inviteId: string): Promise<ActionResult> {
+  const { supabase } = await requireUser();
+  const { error } = await supabase
+    .from("document_invites")
+    .delete()
+    .eq("document_id", docId.parse(id))
+    .eq("id", z.string().uuid().parse(inviteId));
+  if (error) return { error: "Could not cancel the invite." };
+  revalidatePath(`/docs/${id}`);
+  return { ok: true };
+}
+
+/** A viewer (or someone with no access) asks the owner for edit access. */
+export async function requestAccess(id: string, rawMessage: string): Promise<ActionResult> {
+  const { supabase, user } = await requireUser();
+  const parsed = z
+    .object({ id: docId, message: z.string().trim().max(500, "Keep the message under 500 characters.") })
+    .safeParse({ id, message: rawMessage ?? "" });
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
+
+  const { error } = await supabase
+    .from("access_requests")
+    .insert({ document_id: parsed.data.id, requester_id: user.id, message: parsed.data.message || null });
+  if (error?.code === "23505") return { ok: true, message: "You've already asked. The owner has been notified." };
+  if (error) return { error: "Could not send the request." };
+
+  // The requester may not be able to read the document, so look up owner details with the service role.
+  const admin = createAdminClient();
+  const { data: doc } = await admin
+    .from("documents")
+    .select("title, owner:profiles!documents_owner_id_fkey(email)")
+    .eq("id", parsed.data.id)
+    .returns<{ title: string; owner: { email: string } | null }[]>()
+    .single();
+  const { data: me } = await supabase.from("profiles").select("display_name").eq("id", user.id).single();
+  if (doc?.owner?.email) {
+    const mail = requestEmail({
+      requester: me?.display_name ?? user.email ?? "Someone",
+      requesterEmail: user.email ?? "",
+      title: doc.title,
+      message: parsed.data.message,
+      url: `${await appUrl()}/docs/${parsed.data.id}`,
+    });
+    await sendEmail(doc.owner.email, mail.subject, mail.html, mail.text);
+  }
+  revalidatePath(`/docs/${id}`);
+  return { ok: true, message: "Request sent. You'll get an email when the owner responds." };
+}
+
+export async function decideRequest(id: string, requestId: string, approve: boolean): Promise<ActionResult> {
+  const owned = await ownedDoc(docId.parse(id));
+  if (!owned) return { error: "Only the owner can respond to requests." };
+  const { supabase, doc, ownerName } = owned;
+
+  const { data: req } = await supabase
+    .from("access_requests")
+    .select("id, requester_id, status, requester:profiles!access_requests_requester_id_fkey(email)")
+    .eq("id", z.string().uuid().parse(requestId))
+    .eq("document_id", id)
+    .returns<{ id: string; requester_id: string; status: string; requester: { email: string } | null }[]>()
+    .maybeSingle();
+  if (!req || req.status !== "pending") return { error: "That request was already handled." };
+
+  if (approve) {
+    const { error } = await supabase
+      .from("document_shares")
+      .upsert({ document_id: id, user_id: req.requester_id, role: "editor" }, { onConflict: "document_id,user_id" });
+    if (error) return { error: "Could not grant access." };
+  }
+  await supabase
+    .from("access_requests")
+    .update({ status: approve ? "approved" : "denied", decided_at: new Date().toISOString() })
+    .eq("id", req.id);
+
+  if (req.requester?.email) {
+    const mail = decisionEmail({ owner: ownerName, title: doc.title, approved: approve, url: `${await appUrl()}/docs/${id}` });
+    await sendEmail(req.requester.email, mail.subject, mail.html, mail.text);
+  }
   revalidatePath(`/docs/${id}`);
   return { ok: true };
 }

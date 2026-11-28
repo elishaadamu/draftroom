@@ -99,3 +99,73 @@ end $$;
 drop trigger if exists documents_protect_owner on public.documents;
 create trigger documents_protect_owner before update on public.documents
   for each row execute function public.protect_owner();
+
+-- ============================================================================
+-- Roles, email invites and access requests
+-- ============================================================================
+
+-- Each share is either view-only or editable.
+alter table public.document_shares add column if not exists role text not null default 'editor'
+  check (role in ('viewer', 'editor'));
+
+create or replace function public.can_edit_doc(doc uuid) returns boolean
+language sql security definer stable set search_path = public as $$
+  select exists (select 1 from documents where id = doc and owner_id = auth.uid())
+      or exists (select 1 from document_shares where document_id = doc and user_id = auth.uid() and role = 'editor');
+$$;
+
+-- Viewers can read but not update.
+drop policy if exists "docs update" on public.documents;
+create policy "docs update" on public.documents for update to authenticated
+  using (owner_id = auth.uid() or public.can_edit_doc(id))
+  with check (owner_id = auth.uid() or public.can_edit_doc(id));
+
+-- Owners can change a person's role.
+drop policy if exists "shares update" on public.document_shares;
+create policy "shares update" on public.document_shares for update to authenticated
+  using (public.is_doc_owner(document_id)) with check (public.is_doc_owner(document_id));
+
+-- Invites for people who don't have an account yet. The token goes in the email link.
+create table if not exists public.document_invites (
+  id uuid primary key default gen_random_uuid(),
+  document_id uuid not null references public.documents (id) on delete cascade,
+  email text not null check (email = lower(email)),
+  role text not null default 'editor' check (role in ('viewer', 'editor')),
+  token uuid not null unique default gen_random_uuid(),
+  invited_by uuid not null references public.profiles (id) on delete cascade,
+  created_at timestamptz not null default now(),
+  accepted_at timestamptz,
+  unique (document_id, email)
+);
+alter table public.document_invites enable row level security;
+
+-- Owners see and manage their documents' invites. Accepting runs on the server
+-- with the service role after checking the signed-in email matches.
+drop policy if exists "invites owner all" on public.document_invites;
+create policy "invites owner all" on public.document_invites for all to authenticated
+  using (public.is_doc_owner(document_id))
+  with check (public.is_doc_owner(document_id) and invited_by = auth.uid());
+
+-- Requests for (edit) access, from viewers or from people with no access.
+create table if not exists public.access_requests (
+  id uuid primary key default gen_random_uuid(),
+  document_id uuid not null references public.documents (id) on delete cascade,
+  requester_id uuid not null references public.profiles (id) on delete cascade,
+  message text check (char_length(message) <= 500),
+  status text not null default 'pending' check (status in ('pending', 'approved', 'denied')),
+  created_at timestamptz not null default now(),
+  decided_at timestamptz
+);
+create unique index if not exists access_requests_one_pending
+  on public.access_requests (document_id, requester_id) where status = 'pending';
+alter table public.access_requests enable row level security;
+
+drop policy if exists "requests select" on public.access_requests;
+create policy "requests select" on public.access_requests for select to authenticated
+  using (requester_id = auth.uid() or public.is_doc_owner(document_id));
+drop policy if exists "requests insert" on public.access_requests;
+create policy "requests insert" on public.access_requests for insert to authenticated
+  with check (requester_id = auth.uid() and status = 'pending' and not public.is_doc_owner(document_id));
+drop policy if exists "requests owner update" on public.access_requests;
+create policy "requests owner update" on public.access_requests for update to authenticated
+  using (public.is_doc_owner(document_id)) with check (public.is_doc_owner(document_id));

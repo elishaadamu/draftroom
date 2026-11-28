@@ -2,17 +2,21 @@ import { connection } from "next/server";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getUser } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import Editor from "@/components/Editor";
-import SharePanel from "@/components/SharePanel";
+import SharePanel, { type Share, type Invite, type Request } from "@/components/SharePanel";
+import RequestAccess from "@/components/RequestAccess";
 import { deleteDocument } from "@/app/actions";
+
+type Role = "viewer" | "editor";
 
 export default async function DocPage({ params }: { params: Promise<{ id: string }> }) {
   await connection(); // per-user page: render at request time
   const { id } = await params;
-  if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) notFound();
 
   const { supabase, user } = await getUser();
-  if (!user) redirect("/login");
+  if (!user) redirect(`/login?next=/docs/${id}`);
 
   // RLS returns nothing if the user is neither owner nor shared with.
   const { data: doc } = await supabase
@@ -21,53 +25,95 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
     .eq("id", id)
     .returns<{ id: string; title: string; content: string; owner_id: string; updated_at: string; owner: { display_name: string } | null }[]>()
     .maybeSingle();
-  if (!doc) notFound();
+
+  const { data: myRequest } = await supabase
+    .from("access_requests")
+    .select("status")
+    .eq("document_id", id)
+    .eq("requester_id", user.id)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (!doc) {
+    // No access. If the document exists, offer to request access (without revealing its title).
+    const { data: exists } = await createAdminClient().from("documents").select("id").eq("id", id).maybeSingle();
+    if (!exists) notFound();
+    return (
+      <div className="shell">
+        <Header />
+        <RequestAccess docId={id} kind="none" status={myRequest?.status ?? null} email={user.email ?? ""} />
+      </div>
+    );
+  }
 
   const isOwner = doc.owner_id === user.id;
-  let shares: { user_id: string; display_name: string; email: string }[] = [];
-  let people: { email: string; display_name: string }[] = [];
+  let myRole: Role = "editor";
+  let shares: Share[] = [];
+  let invites: Invite[] = [];
+  let requests: Request[] = [];
+
   if (isOwner) {
-    const { data: all } = await supabase
-      .from("profiles")
-      .select("email, display_name")
-      .neq("id", user.id)
-      .order("display_name");
-    people = all ?? [];
-    const { data } = await supabase
-      .from("document_shares")
-      .select("user_id, profile:profiles!document_shares_user_id_fkey(display_name, email)")
-      .eq("document_id", id)
-      .returns<{ user_id: string; profile: { display_name: string; email: string } }[]>();
-    shares = (data ?? []).map((s) => ({ user_id: s.user_id, ...s.profile }));
+    const [s, i, r] = await Promise.all([
+      supabase
+        .from("document_shares")
+        .select("user_id, role, profile:profiles!document_shares_user_id_fkey(display_name, email)")
+        .eq("document_id", id)
+        .order("created_at")
+        .returns<{ user_id: string; role: Role; profile: { display_name: string; email: string } }[]>(),
+      supabase.from("document_invites").select("id, email, role").eq("document_id", id).is("accepted_at", null).order("created_at"),
+      supabase
+        .from("access_requests")
+        .select("id, message, created_at, requester:profiles!access_requests_requester_id_fkey(display_name, email)")
+        .eq("document_id", id)
+        .eq("status", "pending")
+        .order("created_at")
+        .returns<{ id: string; message: string | null; created_at: string; requester: { display_name: string; email: string } }[]>(),
+    ]);
+    shares = (s.data ?? []).map((x) => ({ userId: x.user_id, role: x.role, name: x.profile.display_name, email: x.profile.email }));
+    invites = (i.data ?? []).map((x) => ({ id: x.id, email: x.email, role: x.role as Role }));
+    requests = (r.data ?? []).map((x) => ({ id: x.id, message: x.message, name: x.requester.display_name, email: x.requester.email, createdAt: x.created_at }));
+  } else {
+    const { data: mine } = await supabase.from("document_shares").select("role").eq("document_id", id).eq("user_id", user.id).maybeSingle();
+    myRole = (mine?.role as Role) ?? "viewer";
   }
+
+  const canEdit = isOwner || myRole === "editor";
 
   return (
     <div className="shell">
-      <header className="top">
-        <Link href="/" className="back" aria-label="Back to all documents">← All documents</Link>
-        <Link href="/" className="brand"><i />Draftroom</Link>
+      <Header>
         <span className={`badge ${isOwner ? "" : "shared"}`}>
-          {isOwner ? "Owner" : `Shared by ${doc.owner?.display_name ?? "another user"}`}
+          {isOwner ? "Owner" : myRole === "editor" ? "Can edit" : "View only"}
         </span>
         {isOwner && (
           <>
-            <SharePanel docId={doc.id} shares={shares} people={people} />
+            <SharePanel docId={doc.id} title={doc.title} shares={shares} invites={invites} requests={requests} />
             <form action={deleteDocument.bind(null, doc.id)}><button className="danger">Delete</button></form>
           </>
         )}
-      </header>
+      </Header>
+      {!canEdit && <RequestAccess docId={doc.id} kind="viewer" status={myRequest?.status ?? null} email={user.email ?? ""} />}
       <Editor
         id={doc.id}
         initialTitle={doc.title}
         initialContent={doc.content}
         updatedAt={doc.updated_at}
         isOwner={isOwner}
+        canEdit={canEdit}
         ownerName={doc.owner?.display_name ?? "another user"}
-        sharedWith={shares.map((s) => s.display_name)}
+        sharedWith={shares.map((s) => `${s.name} (${s.role === "editor" ? "can edit" : "can view"})`)}
       />
     </div>
   );
 }
 
-// Per-user data: render on every request.
-export const instant = false;
+function Header({ children }: { children?: React.ReactNode }) {
+  return (
+    <header className="top">
+      <Link href="/" className="back" aria-label="Back to all documents">← All documents</Link>
+      <Link href="/" className="brand"><i />Draftroom</Link>
+      {children}
+    </header>
+  );
+}

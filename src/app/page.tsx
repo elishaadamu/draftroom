@@ -13,7 +13,7 @@ type Row = {
   updated_at: string;
   owner_id: string;
   owner: { display_name: string } | null;
-  shares: { profile: { display_name: string } | null }[];
+  shares: { role: "viewer" | "editor"; user_id: string; profile: { display_name: string } | null }[];
 };
 
 export default async function Home() {
@@ -26,7 +26,7 @@ export default async function Home() {
     supabase
       .from("documents")
       .select(
-        "id, title, content, updated_at, owner_id, owner:profiles!documents_owner_id_fkey(display_name), shares:document_shares(profile:profiles!document_shares_user_id_fkey(display_name))",
+        "id, title, content, updated_at, owner_id, owner:profiles!documents_owner_id_fkey(display_name), shares:document_shares(role, user_id, profile:profiles!document_shares_user_id_fkey(display_name))",
       )
       .order("updated_at", { ascending: false })
       .returns<Row[]>(),
@@ -43,6 +43,7 @@ export default async function Home() {
       mine: d.owner_id === user.id,
       ownerName: d.owner?.display_name ?? "Unknown",
       sharedWith: d.owner_id === user.id ? d.shares.map((s) => s.profile?.display_name ?? "Someone") : [],
+      canEdit: d.owner_id === user.id || d.shares.find((s) => s.user_id === user.id)?.role === "editor",
     };
   });
 

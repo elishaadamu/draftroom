@@ -4,7 +4,19 @@ import { useActionState, useState } from "react";
 import Link from "next/link";
 import { signIn, signUp, type ActionResult } from "@/app/actions";
 
-export default function LoginForm({ initialMode }: { initialMode: "in" | "up" }) {
+type Invite = { token: string; email: string; title: string; inviter: string };
+
+export default function LoginForm({
+  initialMode,
+  invite,
+  defaultEmail,
+  next,
+}: {
+  initialMode: "in" | "up";
+  invite: Invite | null;
+  defaultEmail: string;
+  next?: string;
+}) {
   const [mode, setMode] = useState<"in" | "up">(initialMode);
   const [inState, inAction, inPending] = useActionState<ActionResult, FormData>(signIn, {});
   const [upState, upAction, upPending] = useActionState<ActionResult, FormData>(signUp, {});
@@ -17,11 +29,24 @@ export default function LoginForm({ initialMode }: { initialMode: "in" | "up" })
       <Link href="/" className="brand big"><i />Draftroom</Link>
       <form action={signingUp ? upAction : inAction} className="card" key={mode}>
         <h1>{signingUp ? "Create your account" : "Welcome back"}</h1>
-        <p className="muted">{signingUp ? "Start writing and sharing in under a minute." : "Sign in to see your documents."}</p>
+        {invite ? (
+          <p className="invitenote">
+            <strong>{invite.inviter}</strong> shared <strong>&ldquo;{invite.title}&rdquo;</strong> with you.{" "}
+            {signingUp ? "Create your account to open it." : "Sign in to open it."}
+          </p>
+        ) : (
+          <p className="muted">{signingUp ? "Start writing and sharing in under a minute." : "Sign in to see your documents."}</p>
+        )}
+        {invite && <input type="hidden" name="invite" value={invite.token} />}
+        {next && <input type="hidden" name="next" value={next} />}
         {signingUp && (
           <label>Name<input name="name" required maxLength={60} autoComplete="name" /></label>
         )}
-        <label>Email<input name="email" type="email" required autoComplete="email" /></label>
+        <label>
+          Email
+          <input name="email" type="email" required autoComplete="email" defaultValue={defaultEmail} readOnly={!!invite} />
+        </label>
+        {invite && <span className="muted">The invite was sent to this address, so it can&rsquo;t be changed.</span>}
         <label>
           Password
           <input

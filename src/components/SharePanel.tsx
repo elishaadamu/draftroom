@@ -1,59 +1,101 @@
 "use client";
 
 import { useRef, useState, useTransition } from "react";
-import { shareDocument, unshareDocument } from "@/app/actions";
+import { decideRequest, revokeInvite, shareDocument, unshareDocument, updateShareRole, type ActionResult } from "@/app/actions";
 
-type Share = { user_id: string; display_name: string; email: string };
+type Role = "viewer" | "editor";
+export type Share = { userId: string; role: Role; name: string; email: string };
+export type Invite = { id: string; email: string; role: Role };
+export type Request = { id: string; message: string | null; name: string; email: string; createdAt: string };
 
-type Person = { email: string; display_name: string };
+function RolePicker({ value, onChange, disabled, label }: { value: Role; onChange: (r: Role) => void; disabled?: boolean; label: string }) {
+  return (
+    <select className="role" aria-label={label} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value as Role)}>
+      <option value="editor">Can edit</option>
+      <option value="viewer">Can view</option>
+    </select>
+  );
+}
 
-export default function SharePanel({ docId, shares, people }: { docId: string; shares: Share[]; people: Person[] }) {
+export default function SharePanel({ docId, title, shares, invites, requests }: { docId: string; title: string; shares: Share[]; invites: Invite[]; requests: Request[] }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [email, setEmail] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [role, setRole] = useState<Role>("editor");
+  const [result, setResult] = useState<ActionResult | null>(null);
   const [pending, start] = useTransition();
-  const sharedEmails = new Set(shares.map((s) => s.email));
-  const available = people.filter((p) => !sharedEmails.has(p.email));
+
+  const run = (fn: () => Promise<ActionResult>, after?: () => void) =>
+    start(async () => {
+      const res = await fn();
+      setResult(res.error || res.message ? res : null);
+      if (res.ok) after?.();
+    });
 
   const add = (e: React.FormEvent) => {
     e.preventDefault();
-    start(async () => {
-      const res = await shareDocument(docId, email);
-      setError(res.error ?? null);
-      if (res.ok) setEmail("");
-    });
+    run(() => shareDocument(docId, email, role), () => setEmail(""));
   };
 
-  const remove = (userId: string) =>
-    start(async () => {
-      const res = await unshareDocument(docId, userId);
-      setError(res.error ?? null);
-    });
+  const people = shares.length + invites.length;
 
   return (
     <>
-      <button className="primary" onClick={() => dialog.current?.showModal()}>
-        Share{shares.length ? ` (${shares.length})` : ""}
+      <button className="primary sharebtn" onClick={() => dialog.current?.showModal()}>
+        Share{people ? ` (${people})` : ""}
+        {requests.length > 0 && <span className="dot" aria-label={`${requests.length} access requests`}>{requests.length}</span>}
       </button>
       <dialog ref={dialog} className="share">
-        <h2>Share document</h2>
-        <p className="muted">People you add can open and edit it. Only you, the owner, can share or delete it.</p>
-        <form onSubmit={add} className="row">
-          <select required aria-label="Person to share with" value={email} onChange={(e) => setEmail(e.target.value)} disabled={!available.length}>
-            <option value="">{available.length ? "Choose a person…" : "Everyone already has access"}</option>
-            {available.map((p) => (
-              <option key={p.email} value={p.email}>{p.display_name} ({p.email})</option>
-            ))}
-          </select>
-          <button className="primary" disabled={pending || !email}>{pending ? "…" : "Add"}</button>
+        <h2>Share &ldquo;{title}&rdquo;</h2>
+        <p className="muted">Enter any email address. People without an account get an email inviting them to sign up, then the document opens for them.</p>
+
+        <form onSubmit={add} className="sharerow">
+          <input type="email" required placeholder="name@example.com" aria-label="Email to share with" value={email} onChange={(e) => setEmail(e.target.value)} />
+          <RolePicker value={role} onChange={setRole} label="Access for the new person" />
+          <button className="primary" disabled={pending}>{pending ? "Sending…" : "Send"}</button>
         </form>
-        {error && <p className="err" role="alert">{error}</p>}
+        {result?.error && <p className="err" role="alert">{result.error}</p>}
+        {result?.message && <p className="okmsg" role="status">{result.message}</p>}
+
+        {requests.length > 0 && (
+          <>
+            <h3>Access requests</h3>
+            <ul className="people">
+              {requests.map((r) => (
+                <li key={r.id} className="req">
+                  <div>
+                    <strong>{r.name}</strong> <span className="muted">{r.email}</span>
+                    <div className="muted">wants to edit</div>
+                    {r.message && <q>{r.message}</q>}
+                  </div>
+                  <div className="btns">
+                    <button className="primary" disabled={pending} onClick={() => run(() => decideRequest(docId, r.id, true))}>Approve</button>
+                    <button disabled={pending} onClick={() => run(() => decideRequest(docId, r.id, false))}>Decline</button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+
+        <h3>People with access</h3>
         <ul className="people">
-          {shares.length === 0 && <li className="muted">Not shared with anyone yet.</li>}
+          {people === 0 && <li className="muted">Only you can see this document.</li>}
           {shares.map((s) => (
-            <li key={s.user_id}>
-              <span>{s.display_name} <span className="muted">{s.email}</span></span>
-              <button onClick={() => remove(s.user_id)} disabled={pending}>Remove</button>
+            <li key={s.userId}>
+              <span>{s.name} <span className="muted">{s.email}</span></span>
+              <div className="btns">
+                <RolePicker value={s.role} disabled={pending} label={`Access for ${s.name}`} onChange={(r) => run(() => updateShareRole(docId, s.userId, r))} />
+                <button disabled={pending} onClick={() => run(() => unshareDocument(docId, s.userId))}>Remove</button>
+              </div>
+            </li>
+          ))}
+          {invites.map((i) => (
+            <li key={i.id}>
+              <span>{i.email} <span className="pill">Invited, not signed up yet</span></span>
+              <div className="btns">
+                <span className="muted">{i.role === "editor" ? "Can edit" : "Can view"}</span>
+                <button disabled={pending} onClick={() => run(() => revokeInvite(docId, i.id))}>Cancel</button>
+              </div>
             </li>
           ))}
         </ul>
