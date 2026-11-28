@@ -5,7 +5,7 @@ A lightweight collaborative document editor: rich-text editing, file import, sha
 | | |
 |---|---|
 | **Live app** | https://draftroom-mauve-two.vercel.app |
-| **Walkthrough video** | VIDEO_LINK |
+| **Walkthrough video** | https://drive.google.com/file/d/168XnAC1Y3Te9kw35cHN7dLFNTHf9Xm50/view?usp=sharing |
 | **Source code** | `draftroom-source.zip` in this folder (also https://github.com/elishaadamu/draftroom) |
 
 ## Test accounts
