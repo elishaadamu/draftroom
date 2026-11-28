@@ -42,6 +42,7 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
   return (
     <div className="shell">
       <header className="top">
+        <Link href="/" className="back" aria-label="Back to all documents">← All documents</Link>
         <Link href="/" className="brand"><i />Draftroom</Link>
         <span className={`badge ${isOwner ? "" : "shared"}`}>
           {isOwner ? "Owner" : `Shared by ${doc.owner?.display_name ?? "another user"}`}
