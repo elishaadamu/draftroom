@@ -1,3 +1,4 @@
+import { connection } from "next/server";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getUser } from "@/lib/supabase/server";
@@ -11,6 +12,7 @@ function when(iso: string) {
 }
 
 export default async function Home() {
+  await connection(); // per-user page: render at request time
   const { supabase, user } = await getUser();
   if (!user) redirect("/login");
 

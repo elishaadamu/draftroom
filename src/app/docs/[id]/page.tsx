@@ -1,3 +1,4 @@
+import { connection } from "next/server";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getUser } from "@/lib/supabase/server";
@@ -6,6 +7,7 @@ import SharePanel from "@/components/SharePanel";
 import { deleteDocument } from "@/app/actions";
 
 export default async function DocPage({ params }: { params: Promise<{ id: string }> }) {
+  await connection(); // per-user page: render at request time
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
 
