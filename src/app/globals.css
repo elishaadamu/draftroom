@@ -247,7 +247,6 @@ button.danger.solid { background: var(--err); border-color: var(--err); color: #
 .menulist button:hover, .menulist button:focus-visible { background: #f2fdf6; }
 .menulist .muted { font-size: 12px; }
 
-.confirm { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; background: #fff1f0; border: 1px solid #f5c2bf; border-radius: 10px; padding: 6px 10px; font-size: 14px; }
 
 .cardwrap { display: grid; gap: 6px; }
 .cardactions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
@@ -264,3 +263,24 @@ button.danger.solid { background: var(--err); border-color: var(--err); color: #
 .approvals q { font-size: 14px; color: #333; }
 .approvals .btns { display: flex; gap: 6px; }
 .count.alert { background: #e3342f; color: #fff; }
+
+/* ---------- Modal ---------- */
+dialog.modal { border: 0; border-radius: 16px; padding: 24px; width: min(420px, 92vw); box-shadow: 0 30px 60px -20px rgba(0,0,0,.45); }
+dialog.modal[open] { animation: pop .16s ease-out; }
+dialog.modal h2 { font-size: 20px; margin: 12px 0 6px; }
+dialog.modal p { margin: 0 0 4px; color: #444; font-size: 15px; }
+.modal-icon { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: #fff1f0; color: var(--err); }
+.modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+@keyframes pop { from { opacity: 0; transform: translateY(6px) scale(.98); } }
+
+/* ---------- Toasts ---------- */
+.toaster { position: fixed; right: 16px; bottom: 16px; z-index: 1000; display: grid; gap: 8px; justify-items: end; pointer-events: none; }
+.toast { pointer-events: auto; display: flex; align-items: center; gap: 10px; max-width: min(380px, calc(100vw - 32px)); background: #111; color: #fff; border-radius: 10px; padding: 10px 10px 10px 12px; font-size: 14px; box-shadow: 0 12px 28px -12px rgba(0,0,0,.5); animation: slidein .2s ease-out; transition: opacity .2s, transform .2s; }
+.toast.out { opacity: 0; transform: translateY(6px); }
+.toast .ticon { flex: none; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; background: var(--mint); color: #111; }
+.toast.error .ticon { background: #ff6b63; color: #fff; }
+.toast.info .ticon { background: #fff; color: #111; }
+.toast button { margin-left: auto; min-height: 28px; width: 28px; padding: 0; border: 0; background: none; color: #aaa; font-size: 18px; }
+.toast button:hover { color: #fff; }
+@keyframes slidein { from { opacity: 0; transform: translateY(8px); } }
+@media (prefers-reduced-motion: reduce) { .toast, dialog.modal[open] { animation: none; transition: none; } }

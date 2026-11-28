@@ -7,6 +7,7 @@ import { markDownloaded, saveDocument } from "@/app/actions";
 import DownloadMenu from "@/components/DownloadMenu";
 import type { ExportFormat } from "@/lib/exporters";
 import { countWords, readingMinutes, timeAgo } from "@/lib/docStats";
+import { toast } from "@/lib/toast";
 
 type Status = "saved" | "saving" | "unsaved" | "error";
 const SAVE_DELAY_MS = 800;
@@ -62,6 +63,7 @@ export default function Editor({ id, initialTitle, initialContent, updatedAt, do
       pending.current = { ...patch, ...pending.current };
       setStatus("error");
       setError(res.error);
+      toast("Changes not saved", "error");
     } else if (!Object.keys(pending.current).length) {
       setStatus("saved");
       setSavedAt(new Date().toISOString());
@@ -121,8 +123,10 @@ export default function Editor({ id, initialTitle, initialContent, updatedAt, do
       await exportDocument(format, title.trim() || "Untitled document", editor.getHTML());
       const res = await markDownloaded(id);
       if (res.at) setDownloadedAt(res.at);
+      toast(format === "pdf" ? "Print dialog opened: choose Save as PDF" : "Download started", format === "pdf" ? "info" : "success");
     } catch {
       setError("Could not create the file. Try again or pick another format.");
+      toast("Download failed", "error");
     } finally {
       setExporting(false);
     }

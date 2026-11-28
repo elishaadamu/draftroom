@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { requestAccess } from "@/app/actions";
+import { toast } from "@/lib/toast";
 
 type Props = {
   docId: string;
@@ -20,7 +21,12 @@ export default function RequestAccess({ docId, kind, status, email }: Props) {
 
   const send = (e: React.FormEvent) => {
     e.preventDefault();
-    start(async () => setResult(await requestAccess(docId, message)));
+    start(async () => {
+      const res = await requestAccess(docId, message);
+      setResult(res);
+      if (res.error) toast(res.error, "error");
+      else toast("Request sent to the owner");
+    });
   };
 
   const form = (

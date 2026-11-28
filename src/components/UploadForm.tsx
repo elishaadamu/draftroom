@@ -3,6 +3,7 @@
 import { useActionState, useRef, useState } from "react";
 import { importDocument, type ActionResult } from "@/app/actions";
 import { validateUpload } from "@/lib/uploadRules";
+import { toast } from "@/lib/toast";
 
 export default function UploadForm() {
   const [state, action, pending] = useActionState<ActionResult, FormData>(importDocument, {});
@@ -23,6 +24,7 @@ export default function UploadForm() {
             if (!f) return;
             const err = validateUpload(f.name, f.size);
             setLocalError(err);
+            if (err) toast(err, "error");
             if (!err) formRef.current?.requestSubmit();
           }}
         />

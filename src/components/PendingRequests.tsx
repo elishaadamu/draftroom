@@ -5,6 +5,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { decideRequest } from "@/app/actions";
 import { timeAgo } from "@/lib/docStats";
+import { toast } from "@/lib/toast";
 
 export type PendingRequest = {
   id: string;
@@ -31,6 +32,8 @@ export default function PendingRequests({ requests }: { requests: PendingRequest
     start(async () => {
       const res = await decideRequest(r.documentId, r.id, approve);
       setError(res.error ?? null);
+      if (res.error) toast(res.error, "error");
+      else toast(approve ? `${r.name} can now edit "${r.title}"` : "Request declined");
       setBusyId(null);
       router.refresh();
     });

@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { timeAgo } from "@/lib/docStats";
 import { saveDocument } from "@/app/actions";
 import DeleteButton from "@/components/DeleteButton";
+import { toast } from "@/lib/toast";
 
 export type DocCard = {
   id: string;
@@ -123,6 +124,7 @@ function Card({ d }: { d: DocCard }) {
       if (res.error) return setError(res.error);
       setError(null);
       setRenaming(false);
+      toast("Document renamed");
       router.refresh();
     });
   };
