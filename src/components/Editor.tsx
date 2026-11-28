@@ -3,7 +3,9 @@
 import { useEditor, EditorContent, useEditorState, type Editor as TEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { saveDocument } from "@/app/actions";
+import { markDownloaded, saveDocument } from "@/app/actions";
+import DownloadMenu from "@/components/DownloadMenu";
+import type { ExportFormat } from "@/lib/exporters";
 import { countWords, readingMinutes, timeAgo } from "@/lib/docStats";
 
 type Status = "saved" | "saving" | "unsaved" | "error";
@@ -14,6 +16,7 @@ type Props = {
   initialTitle: string;
   initialContent: string;
   updatedAt: string;
+  downloadedAt: string | null;
   isOwner: boolean;
   /** False for view-only access: no toolbar, no editing, no saving. */
   canEdit: boolean;
@@ -33,9 +36,12 @@ const SHORTCUTS: [string, string][] = [
   ["Undo / Redo", "Ctrl/⌘ + Z / Ctrl/⌘ + Shift + Z"],
 ];
 
-export default function Editor({ id, initialTitle, initialContent, updatedAt, isOwner, canEdit, ownerName, sharedWith }: Props) {
+export default function Editor({ id, initialTitle, initialContent, updatedAt, downloadedAt: initialDownloadedAt, isOwner, canEdit, ownerName, sharedWith }: Props) {
   const [title, setTitle] = useState(initialTitle);
   const [savedAt, setSavedAt] = useState(updatedAt);
+  const [editedAt, setEditedAt] = useState(updatedAt);
+  const [downloadedAt, setDownloadedAt] = useState(initialDownloadedAt);
+  const [exporting, setExporting] = useState(false);
   const [words, setWords] = useState(0);
   const [chars, setChars] = useState(0);
   const [showKeys, setShowKeys] = useState(false);
@@ -66,6 +72,7 @@ export default function Editor({ id, initialTitle, initialContent, updatedAt, is
   const queue = useCallback(
     (patch: { title?: string; content?: string }) => {
       pending.current = { ...pending.current, ...patch };
+      setEditedAt(new Date().toISOString());
       setStatus("unsaved");
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(flush, SAVE_DELAY_MS);
@@ -101,6 +108,26 @@ export default function Editor({ id, initialTitle, initialContent, updatedAt, is
     },
   });
 
+  // Draft until downloaded, and again after any edit made since the last download.
+  const isDraft = !downloadedAt || new Date(editedAt) > new Date(downloadedAt);
+
+  async function download(format: ExportFormat) {
+    if (!editor) return;
+    setExporting(true);
+    try {
+      if (timer.current) clearTimeout(timer.current);
+      await flush(); // download what's saved, so the file and the server agree
+      const { exportDocument } = await import("@/lib/exporters");
+      await exportDocument(format, title.trim() || "Untitled document", editor.getHTML());
+      const res = await markDownloaded(id);
+      if (res.at) setDownloadedAt(res.at);
+    } catch {
+      setError("Could not create the file. Try again or pick another format.");
+    } finally {
+      setExporting(false);
+    }
+  }
+
   function updateCounts(text: string) {
     setWords(countWords(text.trim()));
     setChars(text.replace(/\s/g, "").length);
@@ -132,6 +159,13 @@ export default function Editor({ id, initialTitle, initialContent, updatedAt, is
         </span>
         )}
         {status === "error" && <button onClick={flush}>Retry</button>}
+        <span
+          className={`draft ${isDraft ? "" : "done"}`}
+          title={downloadedAt ? `Last downloaded ${timeAgo(downloadedAt)}` : "Not downloaded yet"}
+        >
+          {isDraft ? (downloadedAt ? "Draft · changed since download" : "Draft") : "Downloaded"}
+        </span>
+        <DownloadMenu onPick={download} busy={exporting} />
       </div>
       <div className="docinfo">
         {isOwner ? (

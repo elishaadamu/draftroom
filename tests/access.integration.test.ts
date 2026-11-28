@@ -129,4 +129,16 @@ describe.skipIf(!URL || !KEY || !SERVICE)("document access rules", () => {
       .insert({ document_id: docId, email: `x-${RUN}@access-test.invalid`, invited_by: bob.id });
     expect(forged.error).not.toBeNull();
   });
+
+  it("does not count a download as an edit, but does count a rename", async () => {
+    const admin = createClient(URL!, SERVICE!, { auth: { persistSession: false } });
+    const before = (await admin.from("documents").select("updated_at").eq("id", docId).single()).data!.updated_at;
+    await admin.from("documents").update({ downloaded_at: new Date().toISOString() }).eq("id", docId);
+    const afterDownload = (await admin.from("documents").select("updated_at").eq("id", docId).single()).data!.updated_at;
+    expect(afterDownload).toBe(before);
+
+    await alice.client.from("documents").update({ title: "Renamed" }).eq("id", docId);
+    const afterRename = (await admin.from("documents").select("updated_at").eq("id", docId).single()).data!.updated_at;
+    expect(new Date(afterRename) > new Date(before)).toBe(true);
+  });
 });

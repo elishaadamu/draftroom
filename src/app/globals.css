@@ -228,3 +228,39 @@ textarea { font: inherit; font-size: 16px; padding: 10px 12px; border: 1px solid
 .card.invite .btn { justify-self: start; }
 .invitenote { background: #f2fdf6; border: 1px solid #9fe0b8; border-radius: 8px; padding: 10px 12px; font-size: 14px; margin: 0; }
 input[readonly] { background: #f4f4f2; color: #555; }
+
+/* ---------- Drafts, downloads, card actions, approvals ---------- */
+button.sm, .linkbtn.sm { min-height: 34px; padding: 0 12px; font-size: 14px; }
+.linkbtn { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 8px; background: var(--sheet); }
+.linkbtn:hover { border-color: #111; }
+button.danger.solid { background: var(--err); border-color: var(--err); color: #fff; }
+
+.draft { font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px; background: #fff4d6; color: #7a5600; white-space: nowrap; }
+.draft.done { background: var(--mint); color: #145c33; }
+.state { font-weight: 600; }
+.state.draft { color: #7a5600; background: none; padding: 0; font-size: 13px; }
+.state.done { color: #1f7a45; }
+
+.menu { position: relative; }
+.menulist { position: absolute; right: 0; top: calc(100% + 6px); z-index: 10; list-style: none; margin: 0; padding: 6px; min-width: 260px; background: var(--sheet); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 18px 40px -18px rgba(0,0,0,.45); }
+.menulist button { width: 100%; border: 0; text-align: left; display: grid; gap: 1px; padding: 8px 10px; min-height: 0; border-radius: 8px; }
+.menulist button:hover, .menulist button:focus-visible { background: #f2fdf6; }
+.menulist .muted { font-size: 12px; }
+
+.confirm { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; background: #fff1f0; border: 1px solid #f5c2bf; border-radius: 10px; padding: 6px 10px; font-size: 14px; }
+
+.cardwrap { display: grid; gap: 6px; }
+.cardactions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.card-doc.renaming .body { display: grid; gap: 8px; width: 100%; }
+.card-doc.renaming input { min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; font-size: 16px; }
+.card-doc.renaming .row { display: flex; gap: 6px; }
+
+.approvals { background: #f2fdf6; border: 1px solid #9fe0b8; border-radius: 14px; padding: 16px 18px; margin-bottom: 22px; }
+.approvals h2 { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.approvals ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.approvals li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; background: var(--sheet); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.approvals .who { display: grid; gap: 2px; font-size: 15px; }
+.approvals .who a { text-decoration: underline; }
+.approvals q { font-size: 14px; color: #333; }
+.approvals .btns { display: flex; gap: 6px; }
+.count.alert { background: #e3342f; color: #fff; }

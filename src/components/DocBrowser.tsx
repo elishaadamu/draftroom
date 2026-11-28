@@ -1,8 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useMemo, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { timeAgo } from "@/lib/docStats";
+import { saveDocument } from "@/app/actions";
+import DeleteButton from "@/components/DeleteButton";
 
 export type DocCard = {
   id: string;
@@ -14,21 +17,29 @@ export type DocCard = {
   ownerName: string;
   sharedWith: string[];
   canEdit: boolean;
+  downloadedAt: string | null;
 };
 
-type Tab = "all" | "mine" | "shared";
+type Tab = "all" | "mine" | "shared" | "drafts";
+
+const isDraft = (d: DocCard) => !d.downloadedAt || new Date(d.updatedAt) > new Date(d.downloadedAt);
 
 export default function DocBrowser({ docs }: { docs: DocCard[] }) {
   const [tab, setTab] = useState<Tab>("all");
   const [q, setQ] = useState("");
 
-  const counts = { all: docs.length, mine: docs.filter((d) => d.mine).length, shared: docs.filter((d) => !d.mine).length };
+  const counts = {
+    all: docs.length,
+    mine: docs.filter((d) => d.mine).length,
+    shared: docs.filter((d) => !d.mine).length,
+    drafts: docs.filter(isDraft).length,
+  };
 
   const visible = useMemo(() => {
     const needle = q.trim().toLowerCase();
     return docs.filter(
       (d) =>
-        (tab === "all" || (tab === "mine") === d.mine) &&
+        (tab === "all" || (tab === "drafts" ? isDraft(d) : (tab === "mine") === d.mine)) &&
         (!needle || d.title.toLowerCase().includes(needle) || d.snippet.toLowerCase().includes(needle)),
     );
   }, [docs, tab, q]);
@@ -45,6 +56,7 @@ export default function DocBrowser({ docs }: { docs: DocCard[] }) {
               ["all", "All"],
               ["mine", "My documents"],
               ["shared", "Shared with me"],
+              ["drafts", "Drafts"],
             ] as const
           ).map(([key, label]) => (
             <button key={key} role="tab" aria-selected={tab === key} className={tab === key ? "on" : ""} onClick={() => setTab(key)}>
@@ -88,30 +100,78 @@ function Group({ title, docs, empty }: { title: string; docs: DocCard[]; empty: 
       ) : (
         <ul className="cards">
           {docs.map((d) => (
-            <li key={d.id}>
-              <Link href={`/docs/${d.id}`} className="card-doc">
-                <div className="paper" aria-hidden="true"><span /><span /><span /><span /></div>
-                <div className="body">
-                  <div className="row1">
-                    <span className="t">{d.title}</span>
-                    <span className={`tag ${d.mine ? "own" : "sh"}`}>{d.mine ? "Owner" : d.canEdit ? "Can edit" : "View only"}</span>
-                  </div>
-                  <p className="snip">{d.snippet || <em className="muted">Empty document</em>}</p>
-                  <div className="meta">
-                    <span>Edited {timeAgo(d.updatedAt)}</span>
-                    <span>{d.words.toLocaleString("en-GB")} words</span>
-                    {d.mine ? (
-                      <span>{d.sharedWith.length ? `Shared with ${d.sharedWith.join(", ")}` : "Private"}</span>
-                    ) : (
-                      <span>From {d.ownerName}</span>
-                    )}
-                  </div>
-                </div>
-              </Link>
-            </li>
+            <Card key={d.id} d={d} />
           ))}
         </ul>
       )}
     </div>
+  );
+}
+
+function Card({ d }: { d: DocCard }) {
+  const [renaming, setRenaming] = useState(false);
+  const [name, setName] = useState(d.title);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const router = useRouter();
+  const draft = isDraft(d);
+
+  const rename = (e: React.FormEvent) => {
+    e.preventDefault();
+    start(async () => {
+      const res = await saveDocument(d.id, { title: name });
+      if (res.error) return setError(res.error);
+      setError(null);
+      setRenaming(false);
+      router.refresh();
+    });
+  };
+
+  return (
+    <li className="cardwrap">
+      {renaming ? (
+        <form className="card-doc renaming" onSubmit={rename}>
+          <label className="body">
+            <span className="muted">Rename document</span>
+            <input value={name} onChange={(e) => setName(e.target.value)} maxLength={120} required autoFocus aria-label="New title" />
+            {error && <span className="err">{error}</span>}
+            <span className="row">
+              <button className="primary sm" disabled={pending}>{pending ? "Saving…" : "Save"}</button>
+              <button type="button" className="sm" onClick={() => { setRenaming(false); setName(d.title); setError(null); }}>Cancel</button>
+            </span>
+          </label>
+        </form>
+      ) : (
+        <Link href={`/docs/${d.id}`} className="card-doc">
+          <div className="paper" aria-hidden="true"><span /><span /><span /><span /></div>
+          <div className="body">
+            <div className="row1">
+              <span className="t">{d.title}</span>
+              <span className={`tag ${d.mine ? "own" : "sh"}`}>{d.mine ? "Owner" : d.canEdit ? "Can edit" : "View only"}</span>
+            </div>
+            <p className="snip">{d.snippet || <em className="muted">Empty document</em>}</p>
+            <div className="meta">
+              <span className={`state ${draft ? "draft" : "done"}`}>
+                {draft ? (d.downloadedAt ? "Draft · changed since download" : "Draft") : `Downloaded ${timeAgo(d.downloadedAt!)}`}
+              </span>
+              <span>Edited {timeAgo(d.updatedAt)}</span>
+              <span>{d.words.toLocaleString("en-GB")} words</span>
+              {d.mine ? (
+                <span>{d.sharedWith.length ? `Shared with ${d.sharedWith.join(", ")}` : "Private"}</span>
+              ) : (
+                <span>From {d.ownerName}</span>
+              )}
+            </div>
+          </div>
+        </Link>
+      )}
+      {!renaming && (d.canEdit || d.mine) && (
+        <div className="cardactions">
+          <Link href={`/docs/${d.id}`} className="sm linkbtn">Open</Link>
+          {d.canEdit && <button className="sm" onClick={() => setRenaming(true)}>Rename</button>}
+          {d.mine && <DeleteButton id={d.id} title={d.title} stay compact />}
+        </div>
+      )}
+    </li>
   );
 }

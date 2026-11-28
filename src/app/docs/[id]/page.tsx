@@ -7,7 +7,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import Editor from "@/components/Editor";
 import SharePanel, { type Share, type Invite, type Request } from "@/components/SharePanel";
 import RequestAccess from "@/components/RequestAccess";
-import { deleteDocument } from "@/app/actions";
+import DeleteButton from "@/components/DeleteButton";
 import LogoMark from "@/components/LogoMark";
 
 type Role = "viewer" | "editor";
@@ -31,9 +31,9 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
   // RLS returns nothing if the user is neither owner nor shared with.
   const { data: doc } = await supabase
     .from("documents")
-    .select("id, title, content, owner_id, updated_at, owner:profiles!documents_owner_id_fkey(display_name)")
+    .select("id, title, content, owner_id, updated_at, downloaded_at, owner:profiles!documents_owner_id_fkey(display_name)")
     .eq("id", id)
-    .returns<{ id: string; title: string; content: string; owner_id: string; updated_at: string; owner: { display_name: string } | null }[]>()
+    .returns<{ id: string; title: string; content: string; owner_id: string; updated_at: string; downloaded_at: string | null; owner: { display_name: string } | null }[]>()
     .maybeSingle();
 
   const { data: myRequest } = await supabase
@@ -99,7 +99,7 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
         {isOwner && (
           <>
             <SharePanel docId={doc.id} title={doc.title} shares={shares} invites={invites} requests={requests} />
-            <form action={deleteDocument.bind(null, doc.id)}><button className="danger">Delete</button></form>
+            <DeleteButton id={doc.id} title={doc.title} />
           </>
         )}
       </Header>
@@ -109,6 +109,7 @@ export default async function DocPage({ params }: { params: Promise<{ id: string
         initialTitle={doc.title}
         initialContent={doc.content}
         updatedAt={doc.updated_at}
+        downloadedAt={doc.downloaded_at}
         isOwner={isOwner}
         canEdit={canEdit}
         ownerName={doc.owner?.display_name ?? "another user"}

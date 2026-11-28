@@ -143,10 +143,37 @@ export async function saveDocument(id: string, input: { title?: string; content?
 }
 
 export async function deleteDocument(id: string) {
-  const { supabase } = await requireUser();
-  await supabase.from("documents").delete().eq("id", docId.parse(id));
-  revalidatePath("/");
+  await removeDocument(id);
   redirect("/");
+}
+
+/** Deletes without leaving the page (used from the home page cards). Owner only, via RLS. */
+export async function removeDocument(id: string): Promise<ActionResult> {
+  const { supabase } = await requireUser();
+  const parsed = docId.safeParse(id);
+  if (!parsed.success) return { error: "Invalid document." };
+  const { data, error } = await supabase.from("documents").delete().eq("id", parsed.data).select("id");
+  if (error || !data?.length) return { error: "Only the owner can delete this document." };
+  revalidatePath("/");
+  return { ok: true };
+}
+
+/**
+ * Records that the document was downloaded, so it stops showing as a draft.
+ * Anyone who can open the document can download it, including viewers, who can't
+ * update the row themselves; so check access with RLS first, then write with the service role.
+ */
+export async function markDownloaded(id: string): Promise<ActionResult & { at?: string }> {
+  const { supabase } = await requireUser();
+  const parsed = docId.safeParse(id);
+  if (!parsed.success) return { error: "Invalid document." };
+  const { data: visible } = await supabase.from("documents").select("id").eq("id", parsed.data).maybeSingle();
+  if (!visible) return { error: "You don't have access to this document." };
+  const at = new Date().toISOString();
+  const { error } = await createAdminClient().from("documents").update({ downloaded_at: at }).eq("id", parsed.data);
+  if (error) return { error: "Could not record the download." };
+  revalidatePath("/");
+  return { ok: true, at };
 }
 
 /** Loads a document the current user owns, plus the owner's display name. */
@@ -310,5 +337,6 @@ export async function decideRequest(id: string, requestId: string, approve: bool
     await sendEmail(req.requester.email, mail.subject, mail.html, mail.text);
   }
   revalidatePath(`/docs/${id}`);
+  revalidatePath("/");
   return { ok: true };
 }

@@ -169,3 +169,22 @@ create policy "requests insert" on public.access_requests for insert to authenti
 drop policy if exists "requests owner update" on public.access_requests;
 create policy "requests owner update" on public.access_requests for update to authenticated
   using (public.is_doc_owner(document_id)) with check (public.is_doc_owner(document_id));
+
+-- ============================================================================
+-- Download tracking: a document is a "draft" until downloaded, and again after
+-- any edit made since the last download.
+-- ============================================================================
+alter table public.documents add column if not exists downloaded_at timestamptz;
+
+-- Only real edits (title or content) count as "edited"; recording a download doesn't.
+create or replace function public.protect_owner() returns trigger
+language plpgsql as $$
+begin
+  if new.owner_id <> old.owner_id then
+    raise exception 'owner cannot be changed';
+  end if;
+  if new.title is distinct from old.title or new.content is distinct from old.content then
+    new.updated_at := now();
+  end if;
+  return new;
+end $$;
